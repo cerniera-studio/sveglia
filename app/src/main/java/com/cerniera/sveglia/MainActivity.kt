@@ -23,6 +23,7 @@ import com.cerniera.kit.Screen
 import com.cerniera.kit.Segmented
 import com.cerniera.kit.Sheet
 import com.cerniera.kit.Toggle
+import com.cerniera.kit.Tier
 import com.cerniera.kit.doctrineCard
 import com.cerniera.kit.endValue
 import com.cerniera.kit.field
@@ -138,12 +139,12 @@ class MainActivity : Activity() {
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
         }
         if (missing.isNotEmpty()) {
-            s.section("Needs your permission")
+            s.section("Access", Tier.ACCESS)
             s.add(Card(this).apply { missing.forEach { row(it) } })
         }
 
         // The alarms
-        s.section("Alarms")
+        s.section("Alarms", Tier.APP)
         var firstAlarm: Row? = null
         if (list.isNotEmpty()) {
             val c = Card(this)
@@ -158,7 +159,7 @@ class MainActivity : Activity() {
         }
 
         // Cronografo, Sveglia's second face: timers and the stopwatch (23 Nov 2026)
-        s.section("Cronografo")
+        s.section("Cronografo", Tier.APP)
         val nowMs = System.currentTimeMillis()
         val timers = Chrono.timers(this)
         val running = timers.filter { it.running || it.ringing }
@@ -174,7 +175,7 @@ class MainActivity : Activity() {
         })
 
         // The morning line at the ring
-        s.section("Morning")
+        s.section("Morning", Tier.APP)
         val m = Card(this)
         m.row(if (!Morning.calendarAllowed(this)) Row(this, "Your first event", "Today's first event under the time when the alarm rings, and an alarm offered when tomorrow starts early", endValue("Allow", Kit.CHAMPAGNE)) {
             requestPermissions(arrayOf(android.Manifest.permission.READ_CALENDAR), ASK_CALENDAR)
@@ -187,7 +188,7 @@ class MainActivity : Activity() {
         s.add(m)
 
         // The bedside
-        s.section("Bedside")
+        s.section("Bedside", Tier.APP)
         val b = Card(this)
         b.row(Row(this, "Bedside clock", "The time over the night sky, dimmed to the room and warming after sunset, with the hours left until your alarm", endValue("›")) { startActivity(Intent(this, BedsideActivity::class.java)) })
         b.row(Row(this, "As a screen saver", "Shows by itself while charging: choose Sveglia under Screen saver", endValue("›")) {
@@ -206,7 +207,7 @@ class MainActivity : Activity() {
         s.add(b)
 
         // The bedside clock and screen saver's look (14 Nov 2026)
-        s.section("Screen saver")
+        s.section("Screen saver", Tier.LOOK)
         val styles = listOf(
             Triple("Quiet", "The time alone over the dark", nightPainter(Night.Style.QUIET)),
             Triple("Sky", "The real sky outside, light drifting from the sun's side while charging", nightPainter(Night.Style.SKY)),
@@ -221,6 +222,7 @@ class MainActivity : Activity() {
         s.add(text("NEVER DIMMER THAN", 10.5f, Kit.MUTED, 500).apply { letterSpacing = 0.2f; setPadding(px(4), px(16), 0, px(8)) })
         s.add(Segmented(this, listOf("A whisper", "Soft", "Clear"), Night.floor(this)) { i -> Night.setFloor(this, i) })
 
+        s.order.at("Doctrine", Tier.NOTES)
         s.add(doctrineCard(listOf(
             "Membrane" to "The time drums roll with your finger and settle on the nearest number. The sun is one body with the sky: the whole screen warms as it climbs.",
             "Concentrato" to "At night the screen holds only the time and the hours until the alarm. During the dawn nothing else appears until you touch it; at the ring, one line says what the day holds.",
