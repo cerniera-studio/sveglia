@@ -24,7 +24,6 @@ import com.cerniera.kit.SECONDARY
 import com.cerniera.kit.Screen
 import com.cerniera.kit.Segmented
 import com.cerniera.kit.Sheet
-import com.cerniera.kit.doctrineCard
 import com.cerniera.kit.endValue
 import com.cerniera.kit.field
 import com.cerniera.kit.primary
@@ -269,6 +268,7 @@ class CronografoActivity : Activity(), Hinge.Listener {
         val s = Screen(this, "Cronografo", "Sveglia · Timers and stopwatch")
         s.add(faces(), px(14))
         s.add(dialBlock(d, 420), px(14))
+        notes(s)
         details(s)
         return s.root
     }
@@ -276,6 +276,7 @@ class CronografoActivity : Activity(), Hinge.Listener {
     private fun twoPanes(d: ChronoDial): View {
         val s = Screen(this, "Cronografo", "Sveglia · Timers and stopwatch")
         s.add(faces(), px(14))
+        notes(s)
         details(s)
         val lead = FrameLayout(this).apply { setPadding(px(20), px(16), px(8), px(16)) }
         lead.addView(dialBlock(d, 560), FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
@@ -356,7 +357,6 @@ class CronografoActivity : Activity(), Hinge.Listener {
             s.add(text("Hold a timer for +1 min, reset or remove. Two running: the second shows in the register at 9.", 12.5f, Kit.MUTED).apply { tag = SECONDARY; setPadding(px(4), px(8), 0, 0) }, 0)
             s.add(primary("Add a timer", filled = false) { addSheet() }, px(14))
         }
-        notes(s)
     }
 
     private fun timerSheet(t: Chrono.Timer) {
@@ -418,16 +418,16 @@ class CronografoActivity : Activity(), Hinge.Listener {
             }
         }
         s.add(c)
-        notes(s)
     }
 
+    /** How it works (30 Nov 2026): folded under the dial, in place of the doctrine card at the foot. */
     private fun notes(s: Screen) {
-        s.add(doctrineCard(listOf(
-            "Membrane" to "One dial. Start a second timer and a register swells out of the face at 9 o'clock while the first moves aside, as a mono-compax becomes a bi-compax.",
-            "Concentrato" to "Once running and left alone, the bezel's numerals and the minute track fall back, leaving the hands and the register. A touch brings them back.",
-            "Giulietta" to "The pushers sit low in the screen's edge at 2 and 4 o'clock and rise when your hand comes to the glass, receding 3.2 seconds after.",
+        s.add(howItWorks("The registers, the pushers and the fold", listOf(
+            "One dial" to "Start a second timer and a register swells out of the face at 9 o'clock while the first moves aside, as a mono-compax becomes a bi-compax.",
+            "Left alone" to "Once running, the bezel's numerals and the minute track fall back, leaving the hands and the register. A touch brings them back.",
+            "The pushers" to "They sit low in the screen's edge at 2 and 4 o'clock and rise when your hand comes to the glass, receding 3.2 seconds after.",
             "The fold" to "Half-folded on a worktop, the dial stands above the crease and two large pushers lie below it. Folding or unfolding stops a timer that has run out.",
-        )), px(28))
+        )), px(18))
     }
 
     /** Where the dial and pushers landed, for the four-shape check (files/chrono-layout.json). */

@@ -24,7 +24,6 @@ import com.cerniera.kit.Segmented
 import com.cerniera.kit.Sheet
 import com.cerniera.kit.Toggle
 import com.cerniera.kit.Tier
-import com.cerniera.kit.doctrineCard
 import com.cerniera.kit.endValue
 import com.cerniera.kit.field
 import com.cerniera.kit.pressable
@@ -122,6 +121,16 @@ class MainActivity : Activity() {
             panes.add(Card(this).apply { row(row) }, px(12))
         }
         val root = panes.build()
+
+        // How it works (30 Nov 2026): folded, first under the alarm. These notes sat at the foot inside
+        // the doctrine card; the doctrine itself now lives on the studio's site only.
+        s.add(howItWorks("The drums, the dawn, the sky and the fold", listOf(
+            "Setting the time" to "The time drums roll with your finger and settle on the nearest number. The sun is one body with the sky: the whole screen warms as it climbs.",
+            "At night and at dawn" to "At night the screen holds only the time and the hours until the alarm. During the dawn nothing else appears until you touch it; at the ring, one line says what the day holds.",
+            "The wake screen" to "Its controls wait for a touch during the dawn and recede after 3.2 seconds. Permissions show only when one is missing.",
+            "The sky" to "The sun is the real one over the phone, the same as Solco's. The alarm brings the light, but the sun only appears when it is really up: on a winter morning before first light, only the horizon warms.",
+            "The fold" to "The sun rises out of the hinge: from the foot of the cover screen, or up the crease when open. Folding or unfolding the phone stops the alarm, because the hand that moves the hinge is awake.",
+        )), px(22))
 
         // Permissions, only when something is missing (Giulietta)
         val missing = mutableListOf<Row>()
@@ -222,14 +231,6 @@ class MainActivity : Activity() {
         s.add(text("NEVER DIMMER THAN", 10.5f, Kit.MUTED, 500).apply { letterSpacing = 0.2f; setPadding(px(4), px(16), 0, px(8)) })
         s.add(Segmented(this, listOf("A whisper", "Soft", "Clear"), Night.floor(this)) { i -> Night.setFloor(this, i) })
 
-        s.order.at("Doctrine", Tier.NOTES)
-        s.add(doctrineCard(listOf(
-            "Membrane" to "The time drums roll with your finger and settle on the nearest number. The sun is one body with the sky: the whole screen warms as it climbs.",
-            "Concentrato" to "At night the screen holds only the time and the hours until the alarm. During the dawn nothing else appears until you touch it; at the ring, one line says what the day holds.",
-            "Giulietta" to "The wake screen's controls wait for a touch during the dawn and recede after 3.2 seconds. Permissions show only when one is missing.",
-            "The sky" to "The sun is the real one over the phone, the same as Solco's. The alarm brings the light, but the sun only appears when it is really up: on a winter morning before first light, only the horizon warms.",
-            "The fold" to "The sun rises out of the hinge: from the foot of the cover screen, or up the crease when open. Folding or unfolding the phone stops the alarm, because the hand that moves the hinge is awake.",
-        )), px(28))
         setContentView(root)
         panes.record(root, mapOf("next" to hero, "add" to addBtn, "first-alarm" to firstAlarm))
     }
@@ -326,3 +327,13 @@ class MainActivity : Activity() {
         pickedSound?.invoke(uri?.toString())
     }
 }
+
+/** How it works (30 Nov 2026): a folded card of plain notes, near the top of the page. */
+fun android.content.Context.howItWorks(sub: String, notes: List<Pair<String, String>>): android.view.View =
+    com.cerniera.kit.Fold(this, "How it works", sub).apply {
+        val ctx = this@howItWorks
+        notes.forEachIndexed { i, (name, words) ->
+            body.addView(ctx.text(name, 15f, Kit.INK, 500), android.widget.LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.px(if (i == 0) 2 else 14) })
+            body.addView(ctx.text(words, 13.5f, Kit.MUTED, 400), android.widget.LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.px(3) })
+        }
+    }
