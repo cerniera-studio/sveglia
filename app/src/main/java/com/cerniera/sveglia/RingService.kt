@@ -168,7 +168,17 @@ class RingService : Service() {
         if (!snooze && Live.phase == Live.Phase.RING && Mattina.enabled(this)) {
             Live.mattina(System.currentTimeMillis() + Live.MATTINA_MS)
             val app = applicationContext
-            Thread { runCatching { Live.page = Mattina.gather(app); Live.changed() } }.start()
+            Thread {
+                runCatching { Live.page = Mattina.gather(app); Live.changed() }
+                // Last night may reach Health Connect only once the watch has synced: look again
+                // every 20 seconds while Mattina is showing, and add the row when it arrives
+                val waiting = { Sleep.wanted(app) && Sleep.allowed(app) && Live.page?.rows?.none { it.label == "SLEEP" } != false }
+                while (waiting() && Live.phase == Live.Phase.MORNING && System.currentTimeMillis() + 20_000 < Live.morningUntil) {
+                    Thread.sleep(20_000)
+                    if (Live.phase != Live.Phase.MORNING) break
+                    if (Mattina.sleep(app) != null) runCatching { Live.page = Mattina.gather(app); Live.changed() }
+                }
+            }.start()
         } else Live.end(snoozed = snooze)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
