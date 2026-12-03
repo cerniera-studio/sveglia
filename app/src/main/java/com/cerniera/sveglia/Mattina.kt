@@ -13,8 +13,9 @@ import com.cerniera.kit.Sky as Heavens
 
 /**
  * Mattina (Fluido, 18 Nov 2026): once the alarm is stopped, the wake screen stays a little longer
- * and puts the morning together under the time. Up to three rows (the first event, the sky, the
- * light) and one line written for this morning.
+ * and puts the morning together under the time. Up to four rows (last night's sleep, the first
+ * event, the sky, the light) and one line written for this morning. Sleep (3 Dec 2026) comes from
+ * Samsung Health through Health Connect, see [Sleep].
  *
  * Rules only for now: [compose] is pure, so every morning it writes can be tested. The line is the
  * place a model (Gemini Nano on the phone) can take over later, with these rules as the fallback.
@@ -71,8 +72,10 @@ object Mattina {
      * The page for [now]. [weather] is Sveglia's own forecast line ("Dry today, 9°"), used when
      * Cielo has nothing to share; [rain] is Cielo's next rain, which wins when it is there.
      */
-    fun compose(now: ZonedDateTime, first: First?, rain: Rain?, weather: String?, light: Light?): Page {
+    fun compose(now: ZonedDateTime, first: First?, rain: Rain?, weather: String?, light: Light?, sleep: Sleep.Night? = null): Page {
         val rows = mutableListOf<Row>()
+        // Last night first, then the day in order
+        sleep?.let { rows += Sleep.row(it) }
         first?.let { e ->
             val sub = listOfNotNull(inWords(Duration.between(now, e.start)), e.where?.trim()?.takeIf { it.isNotEmpty() }?.let { short(it, 28) })
             rows += Row("FIRST", "${short(e.title)} · ${e.start.format(HHMM)}", sub.joinToString(" · "))
@@ -160,6 +163,9 @@ object Mattina {
         val rain = if (sharing) cieloRain(c, now) else own?.let { Rain(it.first, it.second / 100f, it.third?.let { t -> "$t° now" } ?: "Open-Meteo") }
         val today = rain?.takeIf { it.at.toLocalDate() == now.toLocalDate() }
         val weather = if (Morning.showWeather(c) && today == null) Morning.weatherLine(c, now) else null
-        return compose(now, first, rain, weather, light(now))
+        return compose(now, first, rain, weather, light(now), sleep(c, now))
     }
+
+    /** Last night's sleep when it is wanted and allowed; null until Health Connect has it. Off the main thread. */
+    fun sleep(c: Context, now: ZonedDateTime = Alarm.now()) = if (Sleep.wanted(c)) Sleep.lastNight(c, now) else null
 }

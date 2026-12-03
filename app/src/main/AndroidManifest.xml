@@ -18,10 +18,14 @@
     <!-- The morning line: today's first event (only with permission) and the forecast from Open-Meteo -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Mattina's sleep row (3 Dec 2026): last night from Samsung Health, read through Health Connect -->
+    <uses-permission android:name="android.permission.health.READ_SLEEP" />
 
     <!-- One sky with Solco: to know when it is the wallpaper and tell it how far the dawn has come -->
     <queries>
         <package android:name="com.fergusonconsultancy.solco" />
+        <!-- Health Connect as an app, on Android 13 and older -->
+        <package android:name="com.google.android.apps.healthdata" />
     </queries>
 
     <application
@@ -74,6 +78,27 @@
             </intent-filter>
             <meta-data android:name="android.service.dream" android:resource="@xml/dream" />
         </service>
+
+        <!-- What Sveglia does with sleep: Health Connect opens it from its permission dialog (Android 13
+             and older) and its settings (14 and later), and won't ask without it -->
+        <activity
+            android:name=".SleepPrivacyActivity"
+            android:exported="true"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|uiMode|density">
+            <intent-filter>
+                <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
+            </intent-filter>
+        </activity>
+        <activity-alias
+            android:name="ViewPermissionUsageActivity"
+            android:exported="true"
+            android:targetActivity=".SleepPrivacyActivity"
+            android:permission="android.permission.START_VIEW_PERMISSION_USAGE">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+            </intent-filter>
+        </activity-alias>
 
         <receiver android:name=".AlarmReceiver" android:exported="false" />
 

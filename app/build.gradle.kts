@@ -55,6 +55,9 @@ android {
 
 dependencies {
     implementation(project(":kit"))
+    // Last night's sleep for Mattina (3 Dec 2026): Samsung Health writes it to Health Connect
+    implementation("androidx.health.connect:connect-client:1.1.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     // Mattina's rules are tested on the JVM: gradle :app:testDebugUnitTest
     testImplementation("junit:junit:4.13.2")
 }

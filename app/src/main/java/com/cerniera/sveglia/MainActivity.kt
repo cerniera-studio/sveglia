@@ -38,10 +38,13 @@ import com.cerniera.kit.text
  */
 private const val ASK_PLACE = 31
 private const val ASK_CALENDAR = 32
+private const val ASK_SLEEP = 33
 
 class MainActivity : Activity() {
     private var editing: Sheet? = null
     private var pickedSound: ((String?) -> Unit)? = null
+    /** Last night as a line for the Morning settings, read in the background on each return. */
+    private var lastNight: String? = null
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
@@ -72,6 +75,17 @@ class MainActivity : Activity() {
         super.onResume(); Alarms.schedule(this); if (editing == null) render()
         // While Sveglia is open, the sky follows the phone (never in the background)
         Daylight.follow(this) { moved -> if (moved && editing == null) render() }
+        readSleep()
+    }
+
+    /** Reads last night off the main thread and redraws if the line changed. */
+    private fun readSleep() {
+        if (!Sleep.available(this)) return
+        val app = applicationContext
+        Thread {
+            val line = runCatching { Sleep.refresh(app) }.getOrNull()
+            runOnUiThread { if (line != lastNight && !isFinishing) { lastNight = line; if (editing == null) render() } }
+        }.start()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -129,6 +143,7 @@ class MainActivity : Activity() {
             "At night and at dawn" to "At night the screen holds only the time and the hours until the alarm. During the dawn nothing else appears until you touch it; at the ring, one line says what the day holds.",
             "The wake screen" to "Its controls wait for a touch during the dawn and recede after 3.2 seconds. Permissions show only when one is missing.",
             "The sky" to "The sun is the real one over the phone, the same as Solco's. The alarm brings the light, but the sun only appears when it is really up: on a winter morning before first light, only the horizon warms.",
+            "Last night's sleep" to "Mattina can show last night from Samsung Health, read through Health Connect on the phone and sent nowhere. Samsung's sleep score isn't shared with Health Connect, so Sveglia shows the hours and the deep sleep. The row appears once your watch has synced; if that happens while Mattina is open, it is added then.",
             "The fold" to "The sun rises out of the hinge: from the foot of the cover screen, or up the crease when open. Folding or unfolding the phone stops the alarm, because the hand that moves the hinge is awake.",
         )), px(22))
 
@@ -192,8 +207,9 @@ class MainActivity : Activity() {
             Toggle(this, Morning.showEvent(this)) { on -> Morning.setEvent(this, on); render() }))
         m.row(Row(this, "Rain and temperature", "For ${Daylight.place.name}, from Open-Meteo, beside the event",
             Toggle(this, Morning.showWeather(this)) { on -> Morning.setWeather(this, on) }))
-        m.row(Row(this, "Mattina", "Once you stop the alarm, the morning stays under the time for a few minutes: your first event, the rain (from Cielo when it shares it), the light, and one line for the day. A tap closes it",
+        m.row(Row(this, "Mattina", "Once you stop the alarm, the morning stays under the time for a few minutes: last night's sleep, your first event, the rain (from Cielo when it shares it), the light, and one line for the day. A tap closes it",
             Toggle(this, Mattina.enabled(this)) { on -> Mattina.setEnabled(this, on) }))
+        sleepRow()?.let { m.row(it) }
         s.add(m)
 
         // The bedside
@@ -299,6 +315,24 @@ class MainActivity : Activity() {
 
     private fun soundName(uri: String?): String = Sounds.name(this, uri)
 
+    /**
+     * Last night's sleep on Mattina (3 Dec 2026), from Samsung Health through Health Connect. Left out
+     * when the phone has no Health Connect; asks for access, then a switch with last night beneath it.
+     */
+    private fun sleepRow(): Row? {
+        val what = "How long you slept, from when to when, and your deep sleep, on Mattina once you stop the alarm. From Samsung Health, through Health Connect"
+        return when {
+            Sleep.status(this) == androidx.health.connect.client.HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED ->
+                Row(this, "Last night's sleep", "$what. Health Connect needs installing or updating first", endValue("Update", Kit.CHAMPAGNE)) { Sleep.open(this, Sleep.updateIntent()) }
+            !Sleep.available(this) -> null
+            !Sleep.allowed(this) -> Row(this, "Last night's sleep", what, endValue("Allow", Kit.CHAMPAGNE)) {
+                @Suppress("DEPRECATION") runCatching { startActivityForResult(Sleep.askIntent(this), ASK_SLEEP) }
+            }
+            else -> Row(this, "Last night's sleep", lastNight?.let { "$what. $it" } ?: "$what. Last night appears once your watch has synced",
+                Toggle(this, Sleep.wanted(this)) { on -> Sleep.setWanted(this, on) })
+        }
+    }
+
     /** A small drawing of each screen-saver style for its row. */
     private fun nightPainter(st: Night.Style): (android.graphics.Canvas, android.graphics.RectF) -> Unit = { c, r ->
         val pt = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
@@ -322,6 +356,7 @@ class MainActivity : Activity() {
     @Deprecated("A one-off pick")
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
         @Suppress("DEPRECATION") super.onActivityResult(req, res, data)
+        if (req == ASK_SLEEP) { lastNight = null; if (editing == null) render(); readSleep(); return }
         if (req != 7 || res != RESULT_OK) return
         @Suppress("DEPRECATION") val uri = data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
         pickedSound?.invoke(uri?.toString())
