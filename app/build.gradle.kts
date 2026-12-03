@@ -5,7 +5,8 @@ plugins {
 
 android {
     namespace = "com.cerniera.sveglia"
-    compileSdk = 35
+    // 36 (3 Dec 2026): Health Connect 1.1.0 needs it to compile; the target stays 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.cerniera.sveglia"
