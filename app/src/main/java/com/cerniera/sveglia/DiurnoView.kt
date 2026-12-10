@@ -147,12 +147,18 @@ class DiurnoView(ctx: Context) : View(ctx) {
             p.typeface = Kit.sans(context, 400); p.textSize = subSize
             val sw = p.measureText(post.sub)
             val bw = max(tw, sw); val bh = titleSize + subSize + context.px(4)
-            val left = if (x + context.px(6) + bw > w - context.px(12)) x - context.px(6) - bw else x + context.px(6)
+            // Beside its head, moved left only as far as the edge needs, so its post stays under its words
+            val left = min(x + context.px(6), w - context.px(12) - bw).coerceAtLeast(context.px(12).toFloat())
             var box = RectF(left, topY - bh - context.px(4), left + bw, topY - context.px(4))
             var guard = 0
             while (placed.any { RectF.intersects(it, box) } && guard++ < 4) box = RectF(box.left, box.top - bh - context.px(4), box.right, box.bottom - bh - context.px(4))
             if (box.top < skyTop * 0.9f) box.offsetTo(box.left, max(box.top, skyTop * 0.9f))
             placed += box
+            // Pushed up to keep clear of another's words: its post carries on, faintly, up to its own
+            if (box.bottom < topY - context.px(8)) {
+                p.color = withAlpha(ivory, 0.16f * dim)
+                c.drawRect(x - context.px(1) / 4f, box.bottom + context.px(5), x + context.px(1) / 4f, topY - context.px(4), p)
+            }
             p.textAlign = Paint.Align.LEFT
             p.typeface = Kit.sans(context, 500); p.textSize = titleSize
             p.color = withAlpha(ivory, (0.62f + 0.33f * near) * dim)
