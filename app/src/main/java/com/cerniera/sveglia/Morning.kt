@@ -38,8 +38,11 @@ object Morning {
     fun setWeather(c: Context, on: Boolean) = prefs(c).edit().putBoolean("weather", on).apply()
 
     /** The first timed event starting in [from, until), from visible calendars, not cancelled or declined. */
-    fun firstEvent(c: Context, from: ZonedDateTime, until: ZonedDateTime): Event? {
-        if (!calendarAllowed(c)) return null
+    fun firstEvent(c: Context, from: ZonedDateTime, until: ZonedDateTime): Event? = events(c, from, until, 1).firstOrNull()
+
+    /** Up to [max] timed events starting in [from, until), earliest first (Diurno takes several). */
+    fun events(c: Context, from: ZonedDateTime, until: ZonedDateTime, max: Int): List<Event> {
+        if (!calendarAllowed(c)) return emptyList()
         val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also {
             ContentUris.appendId(it, from.toInstant().toEpochMilli()); ContentUris.appendId(it, until.toInstant().toEpochMilli())
         }.build()
@@ -47,8 +50,9 @@ object Morning {
             CalendarContract.Instances.STATUS, CalendarContract.Instances.SELF_ATTENDEE_STATUS, CalendarContract.Instances.VISIBLE,
             CalendarContract.Instances.EVENT_LOCATION)
         return runCatching {
+            val out = mutableListOf<Event>()
             c.contentResolver.query(uri, cols, null, null, "${CalendarContract.Instances.BEGIN} ASC")?.use { cur ->
-                while (cur.moveToNext()) {
+                while (cur.moveToNext() && out.size < max) {
                     val begin = cur.getLong(1)
                     if (cur.getInt(2) == 1) continue
                     if (cur.getInt(3) == CalendarContract.Instances.STATUS_CANCELED) continue
@@ -56,11 +60,11 @@ object Morning {
                     if (cur.getInt(5) == 0) continue
                     if (begin < from.toInstant().toEpochMilli()) continue
                     val title = cur.getString(0)?.trim().takeUnless { it.isNullOrEmpty() } ?: "An event"
-                    return@use Event(title, Instant.ofEpochMilli(begin).atZone(from.zone), cur.getString(6)?.trim()?.ifEmpty { null })
+                    out += Event(title, Instant.ofEpochMilli(begin).atZone(from.zone), cur.getString(6)?.trim()?.ifEmpty { null })
                 }
-                null
             }
-        }.getOrNull()
+            out
+        }.getOrDefault(emptyList())
     }
 
     /** Today's first event still to come, for the ring. */

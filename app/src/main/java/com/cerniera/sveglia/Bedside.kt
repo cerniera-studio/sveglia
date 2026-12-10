@@ -20,19 +20,75 @@ import com.cerniera.kit.text
 import kotlin.math.ln
 
 /**
- * The bedside clock: the time over the night (see [NightView] for its styles), dimmed to the room. The
- * ambient light sensor sets how bright it is, from barely there in a dark room to readable by a lamp,
- * never below the chosen floor. A touch shows Done for 3.2 seconds (Giulietta).
+ * What stands on the table: the night ([NightView]) from 22:00, and by day Diurno ([DiurnoView]), the
+ * sun at its real height and the day's next things rising towards it (10 Dec 2026). It looks each
+ * minute and changes over at 07:00 and 22:00 by itself. [force] pins one ("day" or "night", for
+ * "Try Diurno" and the emulator); "demo" pins the day with an afternoon that has something in it.
+ */
+class Stand(ctx: Context, private val force: String? = null) : FrameLayout(ctx) {
+    private var night: NightView? = null
+    private var day: DiurnoView? = null
+    private var tap: OnClickListener? = null
+    var dim = 1f
+        set(v) { field = v; night?.dim = v; day?.dim = v }
+
+    val isDay get() = day != null
+
+    private fun wantDay() = when (force) {
+        "day", "demo" -> true
+        "night" -> false
+        else -> Diurno.showing(context)
+    }
+
+    override fun setOnClickListener(l: OnClickListener?) { tap = l; night?.setOnClickListener(l); day?.setOnClickListener(l) }
+
+    private fun show() {
+        val d = wantDay()
+        if (d && day == null) {
+            removeAllViews(); night = null
+            day = DiurnoView(context).also { it.dim = dim; it.setOnClickListener(tap); addView(it, LayoutParams(-1, -1)) }
+            if (force == "demo") day?.scene = Diurno.demo()
+        } else if (!d && night == null) {
+            removeAllViews(); day = null
+            night = NightView(context).also { it.dim = dim; it.setOnClickListener(tap); addView(it, LayoutParams(-1, -1)) }
+        }
+    }
+
+    private fun refresh() {
+        show()
+        night?.caption = nextCaption(context)
+        val v = day ?: return
+        if (force == "demo") { v.scene = Diurno.demo(); return }
+        val app = context.applicationContext
+        Thread {
+            Diurno.freshenWeather(app)
+            val scene = runCatching { Diurno.gather(app) }.getOrNull() ?: return@Thread
+            post { if (day === v) v.scene = scene }
+        }.start()
+    }
+
+    private val minute = object : Runnable {
+        override fun run() { refresh(); postDelayed(this, 60_000 - System.currentTimeMillis() % 60_000 + 80) }
+    }
+
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); show(); post(minute) }
+    override fun onDetachedFromWindow() { removeCallbacks(minute); super.onDetachedFromWindow() }
+}
+
+/**
+ * The bedside clock: the time over the night (see [NightView] for its styles), dimmed to the room, and by
+ * day Diurno. The ambient light sensor sets how bright it is, from barely there in a dark room to
+ * readable by a lamp, never below the chosen floor. A touch shows Done for 3.2 seconds (Giulietta).
  */
 class BedsideActivity : Activity(), SensorEventListener {
-    private lateinit var clock: NightView
+    private lateinit var clock: Stand
     private var light: Sensor? = null
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setShowWhenLocked(true)
-        clock = NightView(this)
+        clock = Stand(this, intent?.getStringExtra(EXTRA))
         val done = text("Done", 16f, 0xFFF6F1E6.toInt(), 500).apply {
             setPadding(px(26), px(14), px(26), px(14)); background = rounded(0x22F6F1E6, px(26).toFloat()); alpha = 0f
             setOnClickListener { finish() }
@@ -54,18 +110,12 @@ class BedsideActivity : Activity(), SensorEventListener {
         dimTo(0.05f)
     }
 
-    private val recount = object : Runnable {
-        override fun run() { clock.caption = nextCaption(this@BedsideActivity); clock.postDelayed(this, 60_000 - System.currentTimeMillis() % 60_000 + 80) }
-    }
-
     override fun onResume() {
         super.onResume()
-        recount.run()
         light?.let { getSystemService(SensorManager::class.java)?.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL) }
     }
 
     override fun onPause() {
-        clock.removeCallbacks(recount)
         getSystemService(SensorManager::class.java)?.unregisterListener(this)
         super.onPause()
     }
@@ -73,28 +123,30 @@ class BedsideActivity : Activity(), SensorEventListener {
     override fun onSensorChanged(e: SensorEvent) {
         val lux = e.values.firstOrNull() ?: return
         val (b, d) = Bedside.forLux(lux)
-        dimTo(b); clock.dim = d
+        // By day the stand reads in a lit room: never below a quarter brightness
+        dimTo(if (clock.isDay) maxOf(b, 0.25f) else b); clock.dim = d
     }
 
     override fun onAccuracyChanged(s: Sensor?, a: Int) {}
 
     private fun dimTo(b: Float) { window.attributes = window.attributes.apply { screenBrightness = maxOf(b, Night.floorBrightness(this@BedsideActivity)) } }
+
+    companion object {
+        /** "day", "night" or "demo": pins what stands (Try Diurno, the emulator). */
+        const val EXTRA = "diurno"
+    }
 }
 
-/** The same clock as a screen saver, for when the phone is charging on the bedside table. */
+/** The same stand as a screen saver, for when the phone is charging on the bedside table or the desk. */
 class Nightstand : DreamService(), SensorEventListener {
-    private lateinit var clock: NightView
+    private lateinit var clock: Stand
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         isInteractive = false
         isFullscreen = true
         isScreenBright = false
-        clock = NightView(this).apply { caption = nextCaption(this@Nightstand) }
-        val recount = object : Runnable {
-            override fun run() { clock.caption = nextCaption(this@Nightstand); clock.postDelayed(this, 60_000 - System.currentTimeMillis() % 60_000 + 80) }
-        }
-        clock.post(recount)
+        clock = Stand(this)
         setContentView(clock)
         getSystemService(SensorManager::class.java)?.let { sm -> sm.getDefaultSensor(Sensor.TYPE_LIGHT)?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL) } }
     }

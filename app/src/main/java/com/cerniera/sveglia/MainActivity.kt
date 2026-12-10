@@ -64,8 +64,11 @@ class MainActivity : Activity() {
             }
             "bedside" -> {
                 // Tests choose the screen saver's style: --es night SKY
-                intent.getStringExtra("night")?.let { st -> runCatching { Night.setStyle(this, Night.Style.valueOf(st)) } }
-                startActivity(Intent(this, BedsideActivity::class.java))
+                val night = intent.getStringExtra("night")
+                night?.let { st -> runCatching { Night.setStyle(this, Night.Style.valueOf(st)) } }
+                // --es diurno day|night|demo pins the stand; a night style asked for means the night
+                val pin = intent.getStringExtra("diurno") ?: night?.let { "night" }
+                startActivity(Intent(this, BedsideActivity::class.java).putExtra(BedsideActivity.EXTRA, pin))
             }
         }
     }
@@ -215,9 +218,15 @@ class MainActivity : Activity() {
         // The bedside
         s.section("Bedside", Tier.APP)
         val b = Card(this)
-        b.row(Row(this, "Bedside clock", "The time over the night sky, dimmed to the room and warming after sunset, with the hours left until your alarm", endValue("›")) { startActivity(Intent(this, BedsideActivity::class.java)) })
+        b.row(Row(this, "Bedside clock", "The time over the night sky, dimmed to the room and warming after sunset, with the hours left until your alarm; Diurno by day", endValue("›")) { startActivity(Intent(this, BedsideActivity::class.java)) })
         b.row(Row(this, "As a screen saver", "Shows by itself while charging: choose Sveglia under Screen saver", endValue("›")) {
             runCatching { startActivity(Intent(Settings.ACTION_DREAM_SETTINGS)) }
+        })
+        // Diurno (10 Dec 2026): the stand by day
+        b.row(Row(this, "Diurno by day", "From 07:00 to 22:00 the stand shows the sun at its real height over the crease, and the next three hours rising towards it: your events, the leave-by, the rain and Nodo's knots",
+            Toggle(this, Diurno.enabled(this)) { on -> Diurno.setEnabled(this, on) }))
+        b.row(Row(this, "Try Diurno", "The stand by day, with your diary as it is now", endValue("›")) {
+            startActivity(Intent(this, BedsideActivity::class.java).putExtra(BedsideActivity.EXTRA, "day"))
         })
         b.row(Row(this, "Sky over", Daylight.describe(), endValue(if (Daylight.hasLocation(this)) "›" else "Use my location", if (Daylight.hasLocation(this)) Kit.MUTED else Kit.CHAMPAGNE)) {
             if (Daylight.hasLocation(this)) Daylight.follow(this) { if (editing == null) render() }

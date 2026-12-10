@@ -75,6 +75,10 @@ for s in "cover-portrait 823x1920 320 0" "cover-landscape 823x1920 320 1" "main-
   adb shell am start -n $PKG/.MainActivity --es open bedside; sleep 4
   adb exec-out screencap -p > "shot-shape-$name-bedside.png"
   adb shell am force-stop $PKG
+  # Diurno by day (10 Dec 2026): the demo afternoon, posts and their words inside the glass
+  adb shell am start -n $PKG/.MainActivity --es open bedside --es diurno demo; sleep 4
+  adb exec-out screencap -p > "shot-shape-$name-diurno.png"
+  adb shell am force-stop $PKG
 
   # The dawn preview (30 s of sunrise, then the ring): late in the dawn, then ringing
   adb shell am start -n $PKG/.MainActivity --es open preview; sleep 24
