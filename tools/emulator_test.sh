@@ -44,6 +44,13 @@ for st in SKY TIDE QUIET; do
   adb shell am start -n $PKG/.MainActivity --es open bedside --es night $st; sleep 5; shot bedside-$st
   adb shell input keyevent KEYCODE_BACK; sleep 1
 done
+# Diurno (10 Dec 2026): the stand by day, with a demo afternoon, and with the diary as it is
+adb shell am force-stop $PKG
+adb shell am start -n $PKG/.MainActivity --es open bedside --es diurno demo; sleep 5; shot diurno-demo
+adb shell input keyevent KEYCODE_BACK; sleep 1
+adb shell am force-stop $PKG
+adb shell am start -n $PKG/.MainActivity --es open bedside --es diurno day; sleep 5; shot diurno-empty
+adb shell input keyevent KEYCODE_BACK; sleep 1
 # The screen-saver choices in settings
 adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity; sleep 3
 for i in 1 2 3 4; do adb shell input swipe 540 1900 540 400 300; sleep 0.8; done; shot settings-screensaver

@@ -20,12 +20,16 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Mattina's sleep row (3 Dec 2026): last night from Samsung Health, read through Health Connect -->
     <uses-permission android:name="android.permission.health.READ_SLEEP" />
+    <!-- Diurno: Nodo's next knot (a normal permission Nodo defines for the family's apps; install Nodo first) -->
+    <uses-permission android:name="com.cerniera.nodo.permission.NEXT" />
 
     <!-- One sky with Solco: to know when it is the wallpaper and tell it how far the dawn has come -->
     <queries>
         <package android:name="com.fergusonconsultancy.solco" />
         <!-- Health Connect as an app, on Android 13 and older -->
         <package android:name="com.google.android.apps.healthdata" />
+        <!-- Diurno: Nodo's next knot (Cielo's rain and Partenza come with the Kit) -->
+        <provider android:authorities="com.cerniera.nodo.cues" />
     </queries>
 
     <application
