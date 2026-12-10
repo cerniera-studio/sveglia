@@ -29,7 +29,7 @@
         <!-- Health Connect as an app, on Android 13 and older -->
         <package android:name="com.google.android.apps.healthdata" />
         <!-- Diurno: Nodo's next knot (Cielo's rain and Partenza come with the Kit) -->
-        <provider android:authorities="com.cerniera.nodo.cues" />
+        <package android:name="com.cerniera.nodo" />
     </queries>
 
     <application
