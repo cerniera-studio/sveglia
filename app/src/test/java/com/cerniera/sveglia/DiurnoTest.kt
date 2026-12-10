@@ -87,7 +87,7 @@ class DiurnoTest {
     }
 
     @Test fun atMostFourPostsKeepingTheLeaveBy() {
-        val e = (1..6).map { Morning.Event("E$it", at(12, it * 10)) }
+        val e = (1..6).map { Morning.Event("E$it", at(12).plusMinutes(it * 10L)) }
         val start = at(14, 30)
         val posts = Diurno.posts(at(12), e, drive("Far", start, at(14)), null, null)
         assertEquals(4, posts.size)
