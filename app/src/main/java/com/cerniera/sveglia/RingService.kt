@@ -165,6 +165,11 @@ class RingService : Service() {
         runCatching { vibrator?.cancel() }
         if (id >= 0) { if (snooze) Alarms.snooze(this, id) else Alarms.rang(this, id, Live.ringAt) }
         // Mattina: a stopped alarm (not a snooze, not a skipped dawn) leaves the morning on screen
+        // Fold Widgets' Momento: the morning has begun, so it gives the day's first things (12 Dec 2026)
+        if (!snooze && Live.phase == Live.Phase.RING) runCatching {
+            sendBroadcast(Intent("com.cerniera.MOMENTO_REFRESH").setPackage("com.fergusonconsultancy.foldwidgets")
+                .putExtra("woke", System.currentTimeMillis()))
+        }
         if (!snooze && Live.phase == Live.Phase.RING && Mattina.enabled(this)) {
             Live.mattina(System.currentTimeMillis() + Live.MATTINA_MS)
             val app = applicationContext
