@@ -30,6 +30,8 @@
         <package android:name="com.google.android.apps.healthdata" />
         <!-- Diurno: Nodo's next knot (Cielo's rain and Partenza come with the Kit) -->
         <package android:name="com.cerniera.nodo" />
+        <!-- Momento in Fold Widgets: told when an alarm is stopped -->
+        <package android:name="com.fergusonconsultancy.foldwidgets" />
     </queries>
 
     <application
