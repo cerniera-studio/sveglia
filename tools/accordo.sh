@@ -13,8 +13,9 @@ case "$1" in
 install)
   curl -sfL -o Cielo.apk https://github.com/cerniera-studio/cielo/releases/latest/download/Cielo.apk || { echo "::error::Accordo: Cielo's build didn't download" | tee -a shapes.txt; exit 0; }
   adb install -r Cielo.apk
-  # Several hours ahead, so the line under the time is at its longest
-  start=$(( ( $(adb shell date +%s | tr -d '\r') + 9 * 3600 ) * 1000 ))
+  # Four hours ahead, or late this evening (the line only names today's first event)
+  now=$(adb shell date +%s | tr -d '\r'); late=$(( now - now % 86400 + 86400 - 600 )); start=$(( now + 4 * 3600 ))
+  [ "$start" -gt "$late" ] && start=$late; start=$(( start * 1000 ))
   adb shell "content insert --uri 'content://com.android.calendar/calendars?caller_is_syncadapter=true&account_name=test&account_type=LOCAL' --bind account_name:s:test --bind account_type:s:LOCAL --bind name:s:test --bind calendar_displayName:s:test --bind calendar_color:i:255 --bind calendar_access_level:i:700 --bind ownerAccount:s:test --bind visible:i:1 --bind sync_events:i:1" || true
   id=$(adb shell "content query --uri content://com.android.calendar/calendars --projection _id" | grep -o '_id=[0-9]*' | tail -1 | cut -d= -f2)
   adb shell "content insert --uri content://com.android.calendar/events --bind calendar_id:i:${id:-1} --bind title:s:'Arsenal Women v Manchester City' --bind dtstart:l:$start --bind dtend:l:$((start + 7200000)) --bind eventTimezone:s:UTC --bind eventLocation:s:'Emirates Stadium'" || true

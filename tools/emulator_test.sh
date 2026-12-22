@@ -25,9 +25,6 @@ adb shell input swipe 540 1900 540 500 300; sleep 1; shot home-lower
 
 # Accordo: the real Cielo beside Sveglia, for one forecast at the ring and on Mattina
 bash tools/accordo.sh install; bash tools/accordo.sh seed
-adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity; sleep 4
-for i in 1 2 3 4 5 6; do adb shell input swipe 540 1900 540 400 300; sleep 0.6; done
-tap_text "The forecast"; sleep 1; adb shell input swipe 540 1900 540 400 300; sleep 1; shot settings-forecast
 
 # The four shapes, with the alarm just saved
 bash tools/shapes.sh
