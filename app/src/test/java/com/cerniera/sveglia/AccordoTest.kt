@@ -57,6 +57,12 @@ class AccordoTest {
         assertEquals("Rain from 14:00, and a clear diary.", Mattina.line(at(7), null, Accordo.Sky(wet, 9), null))
     }
 
+    @Test fun aShortenedNameEndsTheSentenceItself() {
+        val wet = Accordo.Wet(at(10), Accordo.Sure.FROM)
+        assertEquals("Rain from 10:00, so take a brolly to Dentist.", wet.goingOut("Dentist"))
+        assertEquals("Rain from 10:00, so take a brolly to Arsenal Women v…", wet.goingOut("Arsenal Women v…"))
+    }
+
     @Test fun rainFallingNow() {
         assertEquals("Raining now", f(mapOf(7 to 80)).sky(at(7, 20))!!.words)
         // The sky as observed wins in its own hour: forecast wet, seen dry

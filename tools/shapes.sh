@@ -77,9 +77,9 @@ for s in "cover-portrait 823x1920 320 0" "cover-landscape 823x1920 320 1" "main-
   bash tools/accordo.sh seed
   open_list
   set -- $(adb exec-out screencap -p | python3 -c "import sys,struct;b=sys.stdin.buffer.read(24);print(*struct.unpack('>II',b[16:24]))")
-  for i in 1 2 3 4 5 6 7 8 9; do adb shell input swipe $(($1 / 4)) $(($2 * 8 / 10)) $(($1 / 4)) $(($2 * 2 / 10)) 200; sleep 0.5; done
+  for i in 1 2 3 4 5 6 7 8 9; do adb shell input swipe $(($1 * 3 / 4)) $(($2 * 8 / 10)) $(($1 * 3 / 4)) $(($2 * 2 / 10)) 200; sleep 0.5; done
   tap_text "The forecast"; sleep 1.5
-  for i in 1 2 3; do adb shell input swipe $(($1 / 4)) $(($2 * 8 / 10)) $(($1 / 4)) $(($2 * 2 / 10)) 200; sleep 0.5; done
+  for i in 1 2 3; do adb shell input swipe $(($1 * 3 / 4)) $(($2 * 8 / 10)) $(($1 * 3 / 4)) $(($2 * 2 / 10)) 200; sleep 0.5; done
   adb exec-out screencap -p > "shot-shape-$name-forecast.png"
 
   # The bedside clock (from a fresh start: a running list would take the extra as a new intent)

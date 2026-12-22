@@ -61,10 +61,10 @@ object Accordo {
 
         /** Going out into it: "Rain from 10:00, so take a brolly to Arsenal Women." */
         fun goingOut(to: String) = when {
-            sure == Sure.CHANCE -> "$words: pack a brolly for $to."
-            snow -> (if (sure == Sure.NOW) "It's snowing" else words) + ", so wrap up for $to."
-            else -> (if (sure == Sure.NOW) "It's raining" else words) + ", so take a brolly to $to."
-        }
+            sure == Sure.CHANCE -> "$words: pack a brolly for $to"
+            snow -> (if (sure == Sure.NOW) "It's snowing" else words) + ", so wrap up for $to"
+            else -> (if (sure == Sure.NOW) "It's raining" else words) + ", so take a brolly to $to"
+        } + if (to.endsWith("…")) "" else "."
     }
 
     /** What the sky does until an hour asked for: the rain, or null for dry, and the temperature now. */
