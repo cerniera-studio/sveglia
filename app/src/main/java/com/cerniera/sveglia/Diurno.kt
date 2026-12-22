@@ -58,7 +58,7 @@ object Diurno {
      * The posts for [now], earliest first. Only what falls within [WINDOW_MIN]; a late knot stands at
      * the sun. The leave-by is always kept; the rest are the soonest, up to [MAX_POSTS].
      */
-    fun posts(now: ZonedDateTime, events: List<Morning.Event>, leave: Departure?, rain: Mattina.Rain?, knot: Knot?): List<Post> {
+    fun posts(now: ZonedDateTime, events: List<Morning.Event>, leave: Departure?, wet: Accordo.Wet?, knot: Knot?): List<Post> {
         val until = now.plusMinutes(WINDOW_MIN)
         fun inWindow(t: ZonedDateTime) = !t.isBefore(now) && !t.isAfter(until)
         val all = mutableListOf<Post>()
@@ -79,9 +79,8 @@ object Diurno {
             if (k.late) all += Post(Kind.KNOT, short(k.text), now, "Late · Nodo", late = true)
             else if (inWindow(k.due)) all += Post(Kind.KNOT, short(k.text), k.due, "${hm(k.due)} · Nodo")
         }
-        rain?.let { r ->
-            if (r.at.isAfter(now) && inWindow(r.at))
-                all += Post(Kind.RAIN, "Rain", r.at, "${hm(r.at)} · ${Math.round(r.chance * 100)}% · ${r.from}")
+        wet?.let { r ->
+            if (r.at.isAfter(now) && inWindow(r.at)) all += Post(Kind.RAIN, r.name, r.at, "${hm(r.at)} · ${soon(now, r.at)}")
         }
         val kept = all.filter { it.kind == Kind.LEAVE } +
             all.filter { it.kind != Kind.LEAVE }.sortedBy { it.at }.take(MAX_POSTS - all.count { it.kind == Kind.LEAVE })
@@ -89,11 +88,10 @@ object Diurno {
     }
 
     /** One sentence for now. The first rule that applies wins. */
-    fun line(now: ZonedDateTime, events: List<Morning.Event>, leave: Departure?, rain: Mattina.Rain?, knot: Knot?, sunset: ZonedDateTime?): String {
+    fun line(now: ZonedDateTime, events: List<Morning.Event>, leave: Departure?, wet: Accordo.Wet?, knot: Knot?, sunset: ZonedDateTime?): String {
         val until = now.plusMinutes(WINDOW_MIN)
         val next = events.firstOrNull { !it.start.isBefore(now) && !it.start.isAfter(until) }
-        val wetBy = rain?.at?.takeIf { !it.isAfter(until) }
-        val raining = wetBy != null && !wetBy.isAfter(now)
+        val near = wet?.takeIf { !it.at.isAfter(until) }
         val dep = leave?.takeIf { Instant.ofEpochMilli(it.start).isAfter(now.toInstant()) }
         val by = dep?.let { Instant.ofEpochMilli(it.leaveBy).atZone(now.zone) }?.takeIf { !it.isAfter(until) }
 
@@ -111,22 +109,18 @@ object Diurno {
         // Going out into the rain
         val out = dep?.let { Instant.ofEpochMilli(it.start).atZone(now.zone) to it.title }
             ?: next?.takeIf { Mattina.physical(it.where) }?.let { it.start to it.title }
-        if (wetBy != null && out != null && wetBy.isBefore(out.first.plusHours(2))) {
-            return if (raining) "It's raining, so take a brolly to ${short(out.second, 22)}."
-            else "Rain from ${hm(wetBy)}, so take a brolly to ${short(out.second, 22)}."
-        }
+        if (near != null && out != null && near.at.isBefore(out.first.plusHours(2))) return near.goingOut(short(out.second, 22))
         if (dep != null && by != null) return "Leave at ${hm(by)} for ${short(dep.title, 22)}: a ${dep.driveMin} minute drive."
         if (next != null) return "${short(next.title, 26)} at ${hm(next.start)}: ${Mattina.spoken(Duration.between(now, next.start))} to go."
         if (knot?.late == true) return "Still waiting: ${short(knot.text, 30)}."
-        if (raining) return "Raining now."
-        if (wetBy != null) return "Rain from ${hm(wetBy)}."
+        if (near != null) return "${near.words}."
         if (knot != null && !knot.due.isAfter(until)) return "${short(knot.text, 30)} at ${hm(knot.due)}."
         if (sunset != null && sunset.isAfter(now) && !sunset.isAfter(until)) return "Nothing until sunset at ${hm(sunset)}."
         return "Nothing for the next three hours."
     }
 
-    fun scene(now: ZonedDateTime, events: List<Morning.Event>, leave: Departure?, rain: Mattina.Rain?, knot: Knot?, sunset: ZonedDateTime?) =
-        Scene(posts(now, events, leave, rain, knot), line(now, events, leave, rain, knot, sunset))
+    fun scene(now: ZonedDateTime, events: List<Morning.Event>, leave: Departure?, wet: Accordo.Wet?, knot: Knot?, sunset: ZonedDateTime?) =
+        Scene(posts(now, events, leave, wet, knot), line(now, events, leave, wet, knot, sunset))
 
     // ---- Settings -----------------------------------------------------------------------------
 
@@ -155,23 +149,16 @@ object Diurno {
     fun leave(c: Context, now: ZonedDateTime): Departure? =
         Partenza.read(c)?.takeIf { now.toInstant().toEpochMilli() - it.checkedAt < PartenzaRules.STALE }
 
-    /** The forecast is kept six hours; by day, fetch again once it is two hours old. */
-    fun freshenWeather(c: Context) {
-        val at = c.getSharedPreferences("morning", Context.MODE_PRIVATE).getLong("forecast_at", 0L)
-        if (Morning.showWeather(c) && !Mattina.cieloSharing(c) && System.currentTimeMillis() - at > 2 * 3_600_000L) Morning.fetchWeather(c)
-    }
+    /** By day, fetch again once the forecast is two hours old (Cielo keeps its own fresh hourly). */
+    fun freshenWeather(c: Context) { if (Morning.showWeather(c)) Accordo.refresh(c, 2 * 3_600_000L) }
 
     /** Everything for the stand, as the phone knows it now. Call off the main thread. */
     fun gather(c: Context, now: ZonedDateTime = Alarm.now()): Scene {
         val events = if (Morning.showEvent(c)) Morning.events(c, now.minusMinutes(1), now.plusMinutes(WINDOW_MIN), 6) else emptyList()
-        val sharing = Morning.showWeather(c) && Mattina.cieloSharing(c)
-        val rain = when {
-            !Morning.showWeather(c) -> null
-            sharing -> Mattina.cieloRain(c, now)
-            else -> Morning.nextRain(c, now)?.let { Mattina.Rain(it.first, it.second / 100f, "Open-Meteo") }
-        }
+        // Accordo: the same forecast as the morning's, read for the stand's own three hours
+        val wet = if (Morning.showWeather(c)) Accordo.read(c)?.sky(now, now.plusMinutes(WINDOW_MIN + 1))?.wet else null
         val sunset = runCatching { Heavens.day(Daylight.place, now.toLocalDate(), now.zone).sunset?.atZone(now.zone) }.getOrNull()
-        return scene(now, events, leave(c, now), rain, nodo(c, now), sunset)
+        return scene(now, events, leave(c, now), wet, nodo(c, now), sunset)
     }
 
     /** For the emulator and "Try Diurno" with an empty diary: an afternoon with something in it. */
@@ -180,8 +167,8 @@ object Diurno {
             Morning.Event("Dentist", now.plusMinutes(150), "Park Square, Leeds"))
         val leave = Departure("Dentist", now.plusMinutes(150).toInstant().toEpochMilli(), "Park Square, Leeds",
             now.plusMinutes(118).toInstant().toEpochMilli(), 22 * 60, 6 * 60, 9000, 10, now.toInstant().toEpochMilli(), "here")
-        val rain = Mattina.Rain(now.plusMinutes(95), 0.7f, "Cielo")
+        val wet = Accordo.Wet(now.plusMinutes(95), Accordo.Sure.FROM)
         val knot = Knot("Post the signed contract", now.plusMinutes(70), false)
-        return scene(now, events, leave, rain, knot, null)
+        return scene(now, events, leave, wet, knot, null)
     }
 }

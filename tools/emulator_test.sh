@@ -23,6 +23,9 @@ tap_text "Save"; sleep 2; shot home-with-alarm
 adb shell input swipe 540 1900 540 500 300; sleep 1; shot home-morning
 adb shell input swipe 540 1900 540 500 300; sleep 1; shot home-lower
 
+# Accordo: the real Cielo beside Sveglia, for one forecast at the ring and on Mattina
+bash tools/accordo.sh install; bash tools/accordo.sh seed
+
 # The four shapes, with the alarm just saved
 bash tools/shapes.sh
 
@@ -81,6 +84,7 @@ adb shell "cmd uimode night yes"
 adb logcat -d > app-log.txt
 if crashed; then echo "::error::Sveglia crashed"; grep -A20 "FATAL EXCEPTION" app-log.txt | head -40; exit 1; fi
 echo "No crash"
+if grep -q "^::error::Accordo" shapes.txt; then echo "::error::The ring and Mattina don't agree"; exit 1; fi
 
 # Pop-up windows, resizing and continuity (19 Nov 2026). It reboots the emulator to turn pop-up
 # windows on, so it runs last and keeps its own log.

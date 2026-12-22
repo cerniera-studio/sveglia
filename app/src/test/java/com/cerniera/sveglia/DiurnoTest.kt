@@ -62,13 +62,13 @@ class DiurnoTest {
 
     @Test fun rainBeforeGoingOut() {
         val e = listOf(Morning.Event("Arsenal Women", at(16, 30), "Emirates Stadium"))
-        val rain = Mattina.Rain(at(15), 0.7f, "Cielo")
+        val rain = Accordo.Wet(at(15), Accordo.Sure.FROM)
         assertEquals("Rain from 15:00, so take a brolly to Arsenal Women.", Diurno.line(at(14), e, null, rain, null, sunset))
     }
 
     @Test fun aCallInTheRainNeedsNoBrolly() {
         val e = listOf(Morning.Event("Client call", at(15, 30), "Teams"))
-        val rain = Mattina.Rain(at(15), 0.7f, "Cielo")
+        val rain = Accordo.Wet(at(15), Accordo.Sure.FROM)
         assertEquals("Client call at 15:30: an hour and a half to go.", Diurno.line(at(14), e, null, rain, null, sunset))
     }
 
@@ -83,7 +83,7 @@ class DiurnoTest {
     @Test fun quietAfternoon() {
         assertEquals("Nothing until sunset at 15:52.", Diurno.line(at(13), emptyList(), null, null, null, sunset))
         assertEquals("Nothing for the next three hours.", Diurno.line(at(17), emptyList(), null, null, null, sunset))
-        assertEquals("Raining now.", Diurno.line(at(17), emptyList(), null, Mattina.Rain(at(16), 0.9f, "Cielo"), null, sunset))
+        assertEquals("Raining now.", Diurno.line(at(17), emptyList(), null, Accordo.Wet(at(16), Accordo.Sure.NOW), null, sunset))
     }
 
     @Test fun atMostFourPostsKeepingTheLeaveBy() {
@@ -100,5 +100,12 @@ class DiurnoTest {
         assertEquals(4, s.posts.size)
         assertEquals("Rain from 14:35, so take a brolly to Dentist.", s.line)
         assertTrue(s.line.isNotEmpty())
+    }
+
+    /** Accordo: the post says how sure and how soon in words; the percentage and Cielo's name are in settings. */
+    @Test fun theRainPostHasNoPercentageOrSource() {
+        val post = Diurno.posts(at(14), emptyList(), null, Accordo.Wet(at(15), Accordo.Sure.LIKELY), null).single()
+        assertEquals("Rain likely", post.title)
+        assertEquals("15:00 · in 1 h", post.sub)
     }
 }

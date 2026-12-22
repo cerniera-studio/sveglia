@@ -162,7 +162,11 @@ class ClockView(ctx: Context) : View(ctx) {
             p.textSize = context.px(15).toFloat()
             p.letterSpacing = 0.06f
             p.color = withAlpha(ink, 0.6f * dim * (1f - 0.22f * dusk))
-            c.drawText(caption, w / 2f + dx, y + context.px(42), p)
+            // The event over the sky when one line won't hold both; then smaller, never cut off
+            val room = w - context.px(40)
+            val lines = inTwo(caption, p, room)
+            while (lines.any { p.measureText(it) > room } && p.textSize > context.px(10)) p.textSize -= 0.5f
+            lines.forEachIndexed { i, t -> c.drawText(t, w / 2f + dx, y + context.px(42 + 23 * i), p) }
             p.letterSpacing = 0f
         }
     }
@@ -171,4 +175,13 @@ class ClockView(ctx: Context) : View(ctx) {
         val r = (c shr 16 and 255) / 255f; val g = (c shr 8 and 255) / 255f; val b = (c and 255) / 255f
         return 0.2126f * r + 0.7152f * g + 0.0722f * b
     }
+}
+
+/** [text] whole when it fits [room], else in two: at its middle dot if it has one, or the space nearest the middle. */
+fun inTwo(text: String, p: Paint, room: Float): List<String> {
+    if (p.measureText(text) <= room) return listOf(text)
+    val dot = text.lastIndexOf(" · ")
+    if (dot > 0) return listOf(text.take(dot), text.drop(dot + 3))
+    val cut = text.indices.filter { text[it] == ' ' }.minByOrNull { kotlin.math.abs(it - text.length / 2) } ?: return listOf(text)
+    return listOf(text.take(cut), text.drop(cut + 1))
 }

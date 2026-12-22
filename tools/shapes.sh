@@ -7,7 +7,10 @@
 # rest (checked from files/layout.json, which the screen writes once laid out); the bedside clock;
 # and the dawn preview, ringing, with Snooze and Stop, then Mattina once it stops. Expects one alarm to have been saved.
 PKG=com.cerniera.sveglia
+source tools/emu.sh
 
+# On the phone the heads-up shows only while it is in use; here it would cover the ringing time
+adb shell settings put global heads_up_notifications_enabled 0
 adb shell settings put system accelerometer_rotation 0
 
 shape() {  # WxH (upright) dpi rotation
@@ -70,6 +73,15 @@ for s in "cover-portrait 823x1920 320 0" "cover-landscape 823x1920 320 1" "main-
   adb exec-out screencap -p > "shot-shape-$name-list.png"
   check "Alarms, $name" | tee -a shapes.txt
 
+  # Accordo: the percentages and the source, at the foot of the settings
+  bash tools/accordo.sh seed
+  open_list
+  set -- $(adb exec-out screencap -p | python3 -c "import sys,struct;b=sys.stdin.buffer.read(24);print(*struct.unpack('>II',b[16:24]))")
+  for i in 1 2 3 4 5 6 7 8 9; do adb shell input swipe $(($1 * 3 / 4)) $(($2 * 8 / 10)) $(($1 * 3 / 4)) $(($2 * 2 / 10)) 200; sleep 0.5; done
+  tap_text "The forecast"; sleep 1.5
+  for i in 1 2 3; do adb shell input swipe $(($1 * 3 / 4)) $(($2 * 8 / 10)) $(($1 * 3 / 4)) $(($2 * 2 / 10)) 200; sleep 0.5; done
+  adb exec-out screencap -p > "shot-shape-$name-forecast.png"
+
   # The bedside clock (from a fresh start: a running list would take the extra as a new intent)
   adb shell am force-stop $PKG
   adb shell am start -n $PKG/.MainActivity --es open bedside; sleep 4
@@ -81,6 +93,7 @@ for s in "cover-portrait 823x1920 320 0" "cover-landscape 823x1920 320 1" "main-
   adb shell am force-stop $PKG
 
   # The dawn preview (30 s of sunrise, then the ring): late in the dawn, then ringing
+  bash tools/accordo.sh seed
   adb shell am start -n $PKG/.MainActivity --es open preview; sleep 24
   adb exec-out screencap -p > "shot-shape-$name-dawn.png"
   sleep 10
@@ -88,6 +101,7 @@ for s in "cover-portrait 823x1920 320 0" "cover-landscape 823x1920 320 1" "main-
   # The preview stops itself after ten seconds of ringing: then Mattina puts the morning together
   sleep 12
   adb exec-out screencap -p > "shot-shape-$name-mattina.png"
+  bash tools/accordo.sh check "$name"
   adb shell am force-stop $PKG; sleep 1
 
   # Cronografo (23 Nov 2026): two timers running (the second in the register at 9), the stopwatch
@@ -118,6 +132,7 @@ PY
   adb shell am force-stop $PKG; sleep 1
 done
 
+adb shell settings put global heads_up_notifications_enabled 1
 adb shell settings put system user_rotation 0
 adb shell wm size reset; adb shell wm density reset
 sleep 3

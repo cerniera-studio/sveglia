@@ -54,6 +54,9 @@ class MattinaView(ctx: Context) : View(ctx) {
             else { if (cur.isNotEmpty()) out += cur; cur = w }
         }
         if (cur.isNotEmpty()) out += cur
+        // Two lines share their words evenly, so no word is left alone beneath
+        if (out.size == 2) text.indices.filter { text[it] == ' ' }.map { text.take(it) to text.drop(it + 1) }
+            .minByOrNull { (a, b) -> maxOf(p.measureText(a), p.measureText(b)) }?.let { (a, b) -> return listOf(a, b) }
         if (out.size <= max) return out
         val kept = out.take(max).toMutableList()
         var last = kept.last()

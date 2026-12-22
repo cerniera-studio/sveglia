@@ -12,3 +12,8 @@ Things the emulator can't show, checked by hand on the Galaxy Z Fold 8 Ultra. Of
 
 - [x] The two-pane alarm list on the turned cover
 - [x] The bedside clock, turned
+
+## Accordo: one forecast for the morning
+
+- [ ] On a real morning, the line under the ringing time and Mattina after it say the same about the rain, and Cielo agrees when opened
+- [ ] A long event name with the weather: both lines whole under the ringing time <!-- giro: cover upright, main upright -->

@@ -61,4 +61,6 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     // Mattina's rules are tested on the JVM: gradle :app:testDebugUnitTest
     testImplementation("junit:junit:4.13.2")
+    // Accordo: the forecast's parse is tested on the JVM, where Android's org.json is only a stub
+    testImplementation("org.json:json:20240303")
 }

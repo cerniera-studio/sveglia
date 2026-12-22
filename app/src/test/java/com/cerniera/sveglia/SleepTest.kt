@@ -59,7 +59,7 @@ class SleepTest {
     @Test fun mattinaPutsLastNightFirst() {
         val now = at(3, 6)
         val n = Sleep.summarise(Sleep.pick(listOf(night), now), now)
-        val p = Mattina.compose(now, null, null, "Dry today, 4°", null, n)
+        val p = Mattina.compose(now, null, Accordo.Sky(null, 4), null, n)
         assertEquals(listOf("SLEEP", "SKY"), p.rows.map { it.label })
     }
 }
