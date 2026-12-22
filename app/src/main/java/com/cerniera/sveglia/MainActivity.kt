@@ -45,6 +45,8 @@ class MainActivity : Activity() {
     private var pickedSound: ((String?) -> Unit)? = null
     /** Last night as a line for the Morning settings, read in the background on each return. */
     private var lastNight: String? = null
+    /** The forecast the morning would speak from now (Accordo), read in the background on each return. */
+    private var forecast: Accordo.Forecast? = null
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
@@ -79,6 +81,20 @@ class MainActivity : Activity() {
         // While Sveglia is open, the sky follows the phone (never in the background)
         Daylight.follow(this) { moved -> if (moved && editing == null) render() }
         readSleep()
+        readForecast()
+    }
+
+    /** Brings the forecast up to date for the settings, and redraws if it moved. */
+    private fun readForecast() {
+        if (!Morning.showWeather(this)) return
+        val app = applicationContext
+        fun show(f: Accordo.Forecast?) = runOnUiThread {
+            if (isFinishing || (f?.fetched == forecast?.fetched && f?.place == forecast?.place)) return@runOnUiThread
+            forecast = f; if (editing == null) render()
+        }
+        Thread {
+            runCatching { show(Accordo.read(app)); Accordo.refresh(app); show(Accordo.read(app)) }
+        }.start()
     }
 
     /** Reads last night off the main thread and redraws if the line changed. */
@@ -146,6 +162,7 @@ class MainActivity : Activity() {
             "At night and at dawn" to "At night the screen holds only the time and the hours until the alarm. During the dawn nothing else appears until you touch it; at the ring, one line says what the day holds.",
             "The wake screen" to "Its controls wait for a touch during the dawn and recede after 3.2 seconds. Permissions show only when one is missing.",
             "The sky" to "The sun is the real one over the phone, the same as Solco's. The alarm brings the light, but the sun only appears when it is really up: on a winter morning before first light, only the horizon warms.",
+            "The rain" to "The line at the ring, Mattina and Diurno read one forecast, Cielo's, for Cielo's place, so they say the same thing. The percentages and the source are under Diagnostics.",
             "Last night's sleep" to "Mattina can show last night from Samsung Health, read through Health Connect on the phone and sent nowhere. Samsung's sleep score isn't shared with Health Connect, so Sveglia shows the hours and the deep sleep. The row appears once your watch has synced; if that happens while Mattina is open, it is added then.",
             "The fold" to "The sun rises out of the hinge: from the foot of the cover screen, or up the crease when open. Folding or unfolding the phone stops the alarm, because the hand that moves the hinge is awake.",
         )), px(22))
@@ -208,9 +225,10 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf(android.Manifest.permission.READ_CALENDAR), ASK_CALENDAR)
         } else Row(this, "Your first event", "Today's first event under the time when the alarm rings, and an alarm offered when tomorrow starts early",
             Toggle(this, Morning.showEvent(this)) { on -> Morning.setEvent(this, on); render() }))
-        m.row(Row(this, "Rain and temperature", "For ${Daylight.place.name}, from Open-Meteo, beside the event",
-            Toggle(this, Morning.showWeather(this)) { on -> Morning.setWeather(this, on) }))
-        m.row(Row(this, "Mattina", "Once you stop the alarm, the morning stays under the time for a few minutes: last night's sleep, your first event, the rain (from Cielo when it shares it), the light, and one line for the day. A tap closes it",
+        m.row(Row(this, "Rain and temperature", "Beside the event at the ring, and on Mattina, from one forecast: " + forecast.let { f ->
+            if (f?.fromCielo == true) "Cielo's, for ${f.place}" else "for ${f?.place ?: Daylight.place.name}, until Cielo has one to share" },
+            Toggle(this, Morning.showWeather(this)) { on -> Morning.setWeather(this, on); render(); readForecast() }))
+        m.row(Row(this, "Mattina", "Once you stop the alarm, the morning stays under the time for a few minutes: last night's sleep, your first event, the sky, the light, and one line for the day. A tap closes it",
             Toggle(this, Mattina.enabled(this)) { on -> Mattina.setEnabled(this, on) }))
         sleepRow()?.let { m.row(it) }
         s.add(m)
@@ -255,6 +273,17 @@ class MainActivity : Activity() {
         s.add(n, px(10))
         s.add(text("NEVER DIMMER THAN", 10.5f, Kit.MUTED, 500).apply { letterSpacing = 0.2f; setPadding(px(4), px(16), 0, px(8)) })
         s.add(Segmented(this, listOf("A whisper", "Soft", "Clear"), Night.floor(this)) { i -> Night.setFloor(this, i) })
+
+        // Accordo (22 Dec 2026): the percentages and the source, which the morning itself leaves out
+        forecast?.takeIf { Morning.showWeather(this) }?.let { f ->
+            s.section("Diagnostics", Tier.TECHNICAL)
+            s.add(folded("The forecast", Accordo.source(f), listOf(
+                "Rest of today" to Accordo.chances(f, now),
+                "Source" to if (f.fromCielo) "Cielo's own copy for ${f.place}, its home place, which it fetches from Open-Meteo. Sveglia fetches nothing itself."
+                    else "Sveglia's own, from Open-Meteo, for where the sky is seen from. With Cielo on the phone, its forecast and place are used instead.",
+                "The words" to "From 70%, \"Rain from\". From 50%, \"Rain likely from\". From 30%, \"A chance of showers\". Below that, dry. The same steps as Cielo.",
+            )))
+        }
 
         setContentView(root)
         panes.record(root, mapOf("next" to hero, "add" to addBtn, "first-alarm" to firstAlarm))
@@ -373,9 +402,12 @@ class MainActivity : Activity() {
 }
 
 /** How it works (30 Nov 2026): a folded card of plain notes, near the top of the page. */
-fun android.content.Context.howItWorks(sub: String, notes: List<Pair<String, String>>): android.view.View =
-    com.cerniera.kit.Fold(this, "How it works", sub).apply {
-        val ctx = this@howItWorks
+fun android.content.Context.howItWorks(sub: String, notes: List<Pair<String, String>>) = folded("How it works", sub, notes)
+
+/** A folded card of titled notes. */
+fun android.content.Context.folded(title: String, sub: String, notes: List<Pair<String, String>>): android.view.View =
+    com.cerniera.kit.Fold(this, title, sub).apply {
+        val ctx = this@folded
         notes.forEachIndexed { i, (name, words) ->
             body.addView(ctx.text(name, 15f, Kit.INK, 500), android.widget.LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.px(if (i == 0) 2 else 14) })
             body.addView(ctx.text(words, 13.5f, Kit.MUTED, 400), android.widget.LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.px(3) })

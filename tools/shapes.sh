@@ -81,6 +81,7 @@ for s in "cover-portrait 823x1920 320 0" "cover-landscape 823x1920 320 1" "main-
   adb shell am force-stop $PKG
 
   # The dawn preview (30 s of sunrise, then the ring): late in the dawn, then ringing
+  bash tools/accordo.sh seed
   adb shell am start -n $PKG/.MainActivity --es open preview; sleep 24
   adb exec-out screencap -p > "shot-shape-$name-dawn.png"
   sleep 10
@@ -88,6 +89,7 @@ for s in "cover-portrait 823x1920 320 0" "cover-landscape 823x1920 320 1" "main-
   # The preview stops itself after ten seconds of ringing: then Mattina puts the morning together
   sleep 12
   adb exec-out screencap -p > "shot-shape-$name-mattina.png"
+  bash tools/accordo.sh check "$name"
   adb shell am force-stop $PKG; sleep 1
 
   # Cronografo (23 Nov 2026): two timers running (the second in the register at 9), the stopwatch

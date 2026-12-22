@@ -61,7 +61,7 @@ class Stand(ctx: Context, private val force: String? = null) : FrameLayout(ctx) 
         if (force == "demo") { v.scene = Diurno.demo(); return }
         val app = context.applicationContext
         Thread {
-            Diurno.freshenWeather(app)
+            runCatching { Diurno.freshenWeather(app) }
             val scene = runCatching { Diurno.gather(app) }.getOrNull() ?: return@Thread
             post { if (day === v) v.scene = scene }
         }.start()

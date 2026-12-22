@@ -93,38 +93,59 @@ class RingService : Service() {
         val a = Alarms.get(this, id) ?: return ring(id)
         val ringAt = a.next(Alarm.now().minusMinutes(a.dawn.toLong() + 1))?.toInstant()?.toEpochMilli() ?: return ring(id)
         Live.begin(Live.Phase.DAWN, id, System.currentTimeMillis(), ringAt)
-        morning()
+        morning(fetch = true)
     }
 
     private fun ring(id: Int) {
         if (Live.phase != Live.Phase.DAWN || Live.id != id) Live.begin(Live.Phase.RING, id, System.currentTimeMillis(), System.currentTimeMillis())
         Live.phase = Live.Phase.RING
         openWake()
-        if (Live.morning.isEmpty()) morning()
+        morning(fetch = Live.forecast == null)
         Live.changed()
         sound(Alarms.get(this, id)?.sound)
         h.postDelayed({ stop(snooze = false) }, 15 * 60_000L)
     }
 
-    /** The morning line for the ring: today's first event and weather, fetched in the background. */
-    private fun morning() {
+    /**
+     * The morning line: today's first event and the sky, from the forecast that Mattina will then
+     * speak from too ([Accordo]). With [fetch] (the start of the dawn, or a ring with none before it)
+     * the copy on the phone speaks at once and the fetched one follows. At the ring after a dawn the
+     * line is only written again, so it is true for the moment it is read.
+     */
+    private fun morning(fetch: Boolean) {
         val app = applicationContext
         Thread {
+            fun say(f: Accordo.Forecast?) {
+                if (Live.phase != Live.Phase.DAWN && Live.phase != Live.Phase.RING) return
+                val line = Morning.line(app, f)
+                Live.forecast = f; Live.morning = line; Live.changed()
+            }
             runCatching {
-                if (Morning.showWeather(app)) Morning.fetchWeather(app)
-                Live.morning = Morning.line(app); Live.changed()
+                if (!Morning.showWeather(app)) { say(null); return@Thread }
+                if (fetch) { say(Accordo.read(app)); Accordo.refresh(app) }
+                say(Accordo.read(app) ?: Live.forecast)
             }
         }.start()
+    }
+
+    /** Tests only (debuggable builds): what the ringing line and Mattina each said, for the emulator to compare. */
+    private fun recordAccord() {
+        if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0) return
+        val f = Live.forecast
+        java.io.File(filesDir, "accordo.json").writeText(org.json.JSONObject()
+            .put("line", Live.morning).put("sky", Live.page?.rows?.firstOrNull { it.label == "SKY" }?.main ?: "")
+            .put("sub", Live.page?.rows?.firstOrNull { it.label == "SKY" }?.sub ?: "")
+            .put("cielo", f?.fromCielo ?: false).put("place", f?.place ?: "").put("fetched", f?.fetched ?: 0L).toString())
     }
 
     /** A thirty-second dawn and ten seconds of sound, from the app, to see and hear it. */
     private fun preview() {
         val now = System.currentTimeMillis()
         Live.begin(Live.Phase.DAWN, -1, now, now + 30_000)
-        morning()
+        morning(fetch = true)
         // The preview's sky is the next alarm's: the real sun as it will stand when that alarm rings
         Alarms.next(this)?.let { Live.skyOffset = it.ring.toInstant().toEpochMilli() - (now + 30_000) }
-        h.postDelayed({ Live.phase = Live.Phase.RING; Live.changed(); sound(Alarms.next(this)?.let { n -> Alarms.get(this, n.id)?.sound }); h.postDelayed({ stop(false) }, 10_000) }, 30_000)
+        h.postDelayed({ Live.phase = Live.Phase.RING; morning(fetch = Live.forecast == null); Live.changed(); sound(Alarms.next(this)?.let { n -> Alarms.get(this, n.id)?.sound }); h.postDelayed({ stop(false) }, 10_000) }, 30_000)
     }
 
     private fun sound(uri: String?) {
@@ -174,14 +195,19 @@ class RingService : Service() {
             Live.mattina(System.currentTimeMillis() + Live.MATTINA_MS)
             val app = applicationContext
             Thread {
-                runCatching { Live.page = Mattina.gather(app); Live.changed() }
+                runCatching {
+                    // The forecast the line spoke from; read now only if the ring was stopped before there was one
+                    if (Live.forecast == null && Morning.showWeather(app)) Live.forecast = Accordo.read(app)
+                    Live.page = Mattina.gather(app, Live.forecast); Live.changed()
+                    recordAccord()
+                }
                 // Last night may reach Health Connect only once the watch has synced: look again
                 // every 20 seconds while Mattina is showing, and add the row when it arrives
                 val waiting = { Sleep.wanted(app) && Sleep.allowed(app) && Live.page?.rows?.none { it.label == "SLEEP" } != false }
                 while (waiting() && Live.phase == Live.Phase.MORNING && System.currentTimeMillis() + 20_000 < Live.morningUntil) {
                     Thread.sleep(20_000)
                     if (Live.phase != Live.Phase.MORNING) break
-                    if (Mattina.sleep(app) != null) runCatching { Live.page = Mattina.gather(app); Live.changed() }
+                    if (Mattina.sleep(app) != null) runCatching { Live.page = Mattina.gather(app, Live.forecast); Live.changed() }
                 }
             }.start()
         } else Live.end(snoozed = snooze)
@@ -227,6 +253,8 @@ object Live {
     @Volatile var snoozed = false
     /** One line for the ring: the day's first event and the weather ("" when there's nothing to say). */
     @Volatile var morning = ""
+    /** Accordo: the one forecast this morning speaks from, held from the ringing line through Mattina. */
+    @Volatile var forecast: Accordo.Forecast? = null
     /** Added to the clock to find the sky drawn: 0 for a real alarm; a preview shows its alarm's sky. */
     @Volatile var skyOffset = 0L
     /** Mattina's page once gathered, and when it leaves by itself. */
@@ -235,7 +263,7 @@ object Live {
     private val listeners = mutableSetOf<() -> Unit>()
 
     fun begin(p: Phase, id: Int, dawnStart: Long, ringAt: Long) {
-        phase = p; this.id = id; this.dawnStart = dawnStart; this.ringAt = ringAt; snoozed = false; skyOffset = 0L; morning = ""; page = null
+        phase = p; this.id = id; this.dawnStart = dawnStart; this.ringAt = ringAt; snoozed = false; skyOffset = 0L; morning = ""; forecast = null; page = null
         changed()
     }
 

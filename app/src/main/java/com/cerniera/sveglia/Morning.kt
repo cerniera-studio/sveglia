@@ -5,22 +5,19 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
 import android.provider.CalendarContract
-import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
-import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
-import kotlin.math.roundToInt
 
 /**
  * The morning line (14 Nov 2026): at the ring, one line under the time with the day's first thing,
  * "Arsenal Women at 16:30 · Rain from 10:00, 9°". The first event comes from the phone's calendar
- * (only with permission); the rain and temperature from Open-Meteo for the place the sky is seen
- * from (no key, no account). Each half can be switched off, and the line is simply left out when
+ * (only with permission); the rain and temperature from the one forecast Mattina also reads, Cielo's
+ * for Cielo's place ([Accordo], 22 Dec 2026). Each half can be switched off, and the line is simply left out when
  * there is nothing to say or no network.
  *
  * And the evening before: if tomorrow starts early and no alarm covers it, the app suggests one.
@@ -73,70 +70,31 @@ object Morning {
 
     // ---- Weather -----------------------------------------------------------------------------
 
-    /** Today's hours: time, chance of rain (%), rain (mm), temperature (°C). Kept for six hours. */
-    private class Hours(val at: Long, val times: List<ZonedDateTime>, val chance: List<Int>, val rain: List<Double>, val temp: List<Double>)
-
-    /** Fetches today's forecast for the sky's place, on the calling (background) thread. */
+    /** Fetches Sveglia's own forecast for the sky's place, when there is no Cielo ([Accordo]). On the calling (background) thread. */
     fun fetchWeather(c: Context) {
         val p = Daylight.place
         val url = "https://api.open-meteo.com/v1/forecast?latitude=%.3f&longitude=%.3f".format(java.util.Locale.ROOT, p.lat, p.lon) +
-            "&hourly=temperature_2m,precipitation_probability,precipitation&forecast_days=2&timezone=auto"
+            "&hourly=temperature_2m,precipitation_probability,precipitation,weather_code&forecast_days=2&timezone=auto"
         val body = runCatching {
             (URL(url).openConnection() as HttpURLConnection).run {
                 connectTimeout = 6000; readTimeout = 6000
                 try { inputStream.bufferedReader().readText() } finally { disconnect() }
             }
         }.getOrNull() ?: return
-        prefs(c).edit().putString("forecast", body).putLong("forecast_at", System.currentTimeMillis()).apply()
+        prefs(c).edit().putString("forecast", body).putLong("forecast_at", System.currentTimeMillis())
+            .putString("forecast_place", p.name).apply()
     }
 
-    private fun hours(c: Context): Hours? {
-        val at = prefs(c).getLong("forecast_at", 0L)
-        if (System.currentTimeMillis() - at > 6 * 3_600_000L) return null
-        return runCatching {
-            val j = JSONObject(prefs(c).getString("forecast", null) ?: return null)
-            val zone = runCatching { ZoneId.of(j.getString("timezone")) }.getOrDefault(ZoneId.systemDefault())
-            val h = j.getJSONObject("hourly")
-            val t = h.getJSONArray("time"); val pc = h.getJSONArray("precipitation_probability")
-            val pr = h.getJSONArray("precipitation"); val tt = h.getJSONArray("temperature_2m")
-            val n = t.length()
-            Hours(at, List(n) { java.time.LocalDateTime.parse(t.getString(it)).atZone(zone) },
-                List(n) { pc.optInt(it, 0) }, List(n) { pr.optDouble(it, 0.0) }, List(n) { tt.optDouble(it, Double.NaN) })
-        }.getOrNull()
-    }
-
-    /** "Rain from 10:00, 9°", "Dry today, 9°", or null without a fresh forecast. */
-    fun weatherLine(c: Context, now: ZonedDateTime = Alarm.now()): String? {
-        val h = hours(c) ?: return null
-        val end = now.toLocalDate().atTime(21, 0).atZone(now.zone)
-        val idx = h.times.indices.filter { !h.times[it].isBefore(now.minusMinutes(59)) && h.times[it].isBefore(end) }
-        if (idx.isEmpty()) return null
-        val temp = h.temp[idx.first()].takeIf { !it.isNaN() }?.let { "${it.roundToInt()}°" }
-        val wet = idx.firstOrNull { h.chance[it] >= 50 && h.rain[it] >= 0.1 }
-        val sky = when {
-            wet == null -> "Dry today"
-            !h.times[wet].isAfter(now) -> "Raining now"
-            else -> "Rain from " + h.times[wet].format(HHMM)
-        }
-        return listOfNotNull(sky, temp).joinToString(", ")
-    }
-
-    /** Today's first wet hour still to come (or now), with its chance and the temperature now; null if dry or unknown. */
-    fun nextRain(c: Context, now: ZonedDateTime = Alarm.now()): Triple<ZonedDateTime, Int, Int?>? {
-        val h = hours(c) ?: return null
-        val end = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
-        val idx = h.times.indices.filter { !h.times[it].isBefore(now.minusMinutes(59)) && h.times[it].isBefore(end) }
-        val wet = idx.firstOrNull { h.chance[it] >= 50 && h.rain[it] >= 0.1 } ?: return null
-        val temp = idx.firstOrNull()?.let { h.temp[it] }?.takeIf { !it.isNaN() }?.roundToInt()
-        return Triple(h.times[wet], h.chance[wet], temp)
-    }
+    /** Sveglia's own forecast as last fetched, or null: only read when Cielo has none to share. */
+    fun own(c: Context): Accordo.Forecast? = runCatching {
+        val p = prefs(c)
+        Accordo.parse(p.getString("forecast", null)!!, p.getString("forecast_place", null) ?: Daylight.place.name, false, p.getLong("forecast_at", 0L))
+    }.getOrNull()
 
     /** The whole line for the ring, or "" when there is nothing to say. Call off the main thread. */
-    fun line(c: Context): String {
-        val now = Alarm.now()
+    fun line(c: Context, forecast: Accordo.Forecast?, now: ZonedDateTime = Alarm.now()): String {
         val event = if (showEvent(c)) todayFirst(c, now)?.let { "${shorten(it.title)} at ${it.start.format(HHMM)}" } else null
-        val weather = if (showWeather(c)) weatherLine(c, now) else null
-        return listOfNotNull(event, weather).joinToString(" · ")
+        return listOfNotNull(event, forecast?.sky(now)?.short).joinToString(" · ")
     }
 
     private fun shorten(s: String) = if (s.length <= 28) s else s.take(27).trimEnd() + "…"

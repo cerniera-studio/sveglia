@@ -183,10 +183,13 @@ class DiurnoView(ctx: Context) : View(ctx) {
             p.letterSpacing = 0.03f
             var size = context.px(16).toFloat()
             p.textSize = size
-            while (p.measureText(scene.line) > w * 0.88f && size > context.px(11)) { size -= 0.5f; p.textSize = size }
+            // A little smaller first, then in two lines, so a long one stays readable from the desk
+            while (p.measureText(scene.line) > w * 0.88f && size > context.px(14)) { size -= 0.5f; p.textSize = size }
+            val lines = inTwo(scene.line, p, w * 0.88f)
+            while (lines.any { p.measureText(it) > w * 0.88f } && size > context.px(10)) { size -= 0.5f; p.textSize = size }
             p.color = withAlpha(ivory, 0.78f * dim)
             val ly = horizon + min((h - horizon) * 0.38f, context.px(64).toFloat()) + size * 0.35f
-            c.drawText(scene.line, w / 2f, ly, p)
+            lines.forEachIndexed { i, t -> c.drawText(t, w / 2f, ly + i * size * 1.4f, p) }
             p.letterSpacing = 0f
         }
         c.restore()
