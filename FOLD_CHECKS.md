@@ -15,5 +15,5 @@ Things the emulator can't show, checked by hand on the Galaxy Z Fold 8 Ultra. Of
 
 ## Accordo: one forecast for the morning
 
-- [ ] On a real morning, the line under the ringing time and Mattina after it say the same about the rain, and Cielo agrees when opened
+- [x] On a real morning, the line under the ringing time and Mattina after it say the same about the rain, and Cielo agrees when opened
 - [x] A long event name with the weather: both lines whole under the ringing time <!-- giro: cover upright, main upright -->
