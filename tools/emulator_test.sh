@@ -26,6 +26,9 @@ adb shell input swipe 540 1900 540 500 300; sleep 1; shot home-lower
 # Deroga (24 Dec 2026): roll the next alarm for one day, let it off, and put it back
 bash tools/deroga.sh
 
+# The alarm and timer sheets (24 Dec 2026): drums dragged down, and half-made alarms kept
+bash tools/edit.sh
+
 # Accordo: the real Cielo beside Sveglia, for one forecast at the ring and on Mattina
 bash tools/accordo.sh install; bash tools/accordo.sh seed
 
@@ -87,6 +90,7 @@ adb shell "cmd uimode night yes"
 adb logcat -d > app-log.txt
 if crashed; then echo "::error::Sveglia crashed"; grep -A20 "FATAL EXCEPTION" app-log.txt | head -40; exit 1; fi
 echo "No crash"
+if grep -q "^::error::Edit" shapes.txt; then echo "::error::The alarm or timer sheet went wrong"; grep "^::error::Edit" shapes.txt; exit 1; fi
 if grep -q "^::error::Deroga" shapes.txt; then echo "::error::Deroga: a one-day exemption went wrong"; grep "^::error::Deroga" shapes.txt; exit 1; fi
 if grep -q "^::error::Accordo" shapes.txt; then echo "::error::The ring and Mattina don't agree"; exit 1; fi
 
