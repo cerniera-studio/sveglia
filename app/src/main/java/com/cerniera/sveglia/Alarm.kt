@@ -1,6 +1,7 @@
 package com.cerniera.sveglia
 
 import java.time.DayOfWeek
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -19,6 +20,8 @@ data class Alarm(
     val dawn: Int = 20,
     val enabled: Boolean = true,
     val sound: String? = null,
+    /** One day's exemption from the time above, or null ([Deroga]). */
+    val deroga: Deroga? = null,
 ) {
     val time: LocalTime get() = LocalTime.of(hour, minute)
 
@@ -26,13 +29,25 @@ data class Alarm(
     fun next(from: ZonedDateTime): ZonedDateTime? {
         if (!enabled) return null
         val zone = from.zone
-        for (d in 0..7) {
+        // Two weeks, not one: a once-a-week alarm let off this week still has a next ring
+        for (d in 0..14) {
             val date = from.toLocalDate().plusDays(d.toLong())
             if (days.isNotEmpty() && date.dayOfWeek.value !in days) continue
-            val at = ZonedDateTime.of(date, time, zone)
+            val at = ringOn(date, zone) ?: if (days.isEmpty()) return null else continue
             if (at.isAfter(from)) return at
         }
         return null
+    }
+
+    /** When it rings on [date], by its exemption if that day has one; null when it is let off. */
+    private fun ringOn(date: LocalDate, zone: ZoneId): ZonedDateTime? {
+        val t = if (deroga?.date == date) deroga.at ?: return null else time
+        return ZonedDateTime.of(date, t, zone)
+    }
+
+    /** The exemption while it still has something to say: until its ring, or the ring it lets off, has gone by. */
+    fun standing(from: ZonedDateTime): Deroga? = deroga?.takeIf {
+        enabled && (days.isEmpty() || it.date.dayOfWeek.value in days) && ZonedDateTime.of(it.date, it.at ?: time, from.zone).isAfter(from)
     }
 
     /** When the dawn begins for the next sound: [dawn] minutes earlier, but never in the past. */

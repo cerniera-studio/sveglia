@@ -9,6 +9,9 @@ An alarm clock and bedside clock for the Galaxy Z Fold 8 Ultra, built on Cernier
   almost inaudible, and swells over a minute, with a soft vibration after thirty seconds.
 - **Fold to stop.** Folding or unfolding the phone stops the alarm. A tap anywhere snoozes for nine minutes.
   During the dawn, a touch offers to skip the alarm if you're already up.
+- **One day only (Deroga).** Tap the next alarm to roll it for that day alone: a drum turned left for earlier and
+  right for later, or not at all. The dawn, the lock screen and the bedside clock follow it. The repeating alarm is
+  never changed, so its usual time is back the next time it is due.
 - **Bedside clock.** The time over the night sky, dimmed to the room by the light sensor, drifting a few
   pixels each minute against burn-in. Also available as Android's screen saver while charging.
 - **One forecast for the morning (Accordo).** The line at the ring, Mattina after it and Diurno by day all read

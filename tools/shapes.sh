@@ -34,7 +34,7 @@ except Exception:
     print(f"::error::{name}: no layout recorded"); sys.exit(0)
 vw, vh = d["view"]; il, it, ir, ib = d["insets"]; ox, oy = d["origin"]
 bad, seen = [], []
-for k in ("next", "add", "first-alarm"):
+for k in ("next", "add", "first-alarm", "roll"):
     if k not in d["parts"]: bad.append(f"{k} not laid out"); continue
     # Boxes are in window coordinates; the view starts at origin within the window
     l, t, r, b = d["parts"][k]
@@ -72,6 +72,9 @@ for s in "cover-portrait 823x1920 320 0" "cover-landscape 823x1920 320 1" "main-
   sleep 1
   adb exec-out screencap -p > "shot-shape-$name-list.png"
   check "Alarms, $name" | tee -a shapes.txt
+
+  # Deroga: its sheet, with the drum and its buttons whole
+  bash tools/deroga.sh shape "$name"
 
   # Accordo: the percentages and the source, at the foot of the settings
   bash tools/accordo.sh seed
