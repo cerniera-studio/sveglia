@@ -69,6 +69,36 @@ has Start || { tap "Add a timer"; dump; now=$(drum "Timer length"); }
 turn 1; adb exec-out screencap -p > shot-edit-timer-turned.png; turn 0; unfold timer-main; dump
 [ -n "$now" ] && [ "$(drum "Timer length")" = "$now" ] && say "::notice::Edit: the new timer keeps $now after a turn and a fold" || say "::error::Edit: the new timer was lost by a turn or a fold"
 
+# ---- 5. Unfolded, both ways round (Mechack's recording, 24 Dec 2026): each drum dragged down slowly,
+# flicked, and held half-way, when the sheet must not have moved under the finger. The launcher's
+# taskbar comes and goes at this size and keeps the screen from being read, so the launcher is off.
+LAUNCHER=$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tail -1 | cut -d/ -f1 | tr -d '\r')
+adb shell pm disable-user --user 0 "$LAUNCHER" >/dev/null 2>&1
+adb shell am force-stop $PKG; adb shell wm density 280
+for shape in 1503x1568 1568x1503; do
+  adb shell wm size $shape; sleep 5
+  adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 5
+  tap "Add an alarm"; dump; top=$(box 'text="Save"')
+  has Save || { say "::error::Edit, unfolded $shape: the sheet didn't open"; adb exec-out screencap -p > "shot-edit-unfolded-$shape.png"; continue; }
+  for part in "Hour 30" "Minute 70"; do
+    set -- $part; name=$1; at=$2
+    set -- $(box 'content-desc="Alarm time '); x=$(( $1 + ($3 - $1) * at / 100 )); h=$(( $4 - $2 )); a=$(( $2 + h / 5 )); b=$(( $2 + h * 9 / 10 ))
+    was=$(drum "Alarm time"); adb shell input swipe $x $a $x $b 1500; sleep 2; dump; slow=$(drum "Alarm time")
+    adb shell input swipe $x $a $x $b 120; sleep 2; dump; flick=$(drum "Alarm time")
+    # Held: finger down, drawn down past the drum's own foot, and still there while the screen is read
+    adb shell input motionevent DOWN $x $a
+    for i in 1 2 3 4 5 6 7 8; do adb shell input motionevent MOVE $x $(( a + (b + h / 2 - a) * i / 8 )); done
+    dump; mid=$(box 'text="Save"'); adb exec-out screencap -p > "shot-edit-unfolded-$shape-$name.png"
+    adb shell input motionevent UP $x $(( b + h / 2 )); sleep 2; dump; held=$(drum "Alarm time")
+    got="$name $was, slow $slow, flick $flick, held $held"
+    if has Save && [ "$mid" = "$top" ] && [ "$(box 'text="Save"')" = "$top" ] && [ "$slow" != "$was" ] && [ "$flick" != "$slow" ] && [ "$held" != "$flick" ]; then
+      say "::notice::Edit, unfolded $shape: $got; the sheet never moved"
+    else say "::error::Edit, unfolded $shape: $got; Save at $top, held at ${mid:-nowhere}"; fi
+  done
+  adb shell am force-stop $PKG
+done
+adb shell wm size reset; adb shell wm density reset; adb shell pm enable "$LAUNCHER" >/dev/null 2>&1; sleep 5
+
 adb shell am force-stop $PKG
 adb shell run-as $PKG cp files/edit-before.xml shared_prefs/sveglia.xml
 adb shell run-as $PKG rm -f files/edit-before.xml shared_prefs/cronografo.xml
