@@ -46,6 +46,8 @@ class MainActivity : Activity() {
     /** The Deroga sheet while it is open (alarm, and the time under the needle), so a fold or a turn keeps it. */
     private var rolling: Pair<Int, java.time.LocalTime?>? = null
     private lateinit var panes: Panes
+    /** The window the page was last drawn for, to tell a fold or a turn from a taskbar's few dp. */
+    private var drawnFor: Configuration? = null
     private var pickedSound: ((String?) -> Unit)? = null
     /** Last night as a line for the Morning settings, read in the background on each return. */
     private var lastNight: String? = null
@@ -58,6 +60,7 @@ class MainActivity : Activity() {
         Kit.follow(this)
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        drawnFor = Configuration(resources.configuration)
         render()
         // For the emulator walk-through: open straight into the dawn preview or the bedside clock
         when (intent?.getStringExtra("open")) {
@@ -121,6 +124,11 @@ class MainActivity : Activity() {
 
     override fun onConfigurationChanged(c: Configuration) { 
         super.onConfigurationChanged(c); Kit.follow(this)
+        // The system's taskbar coming or going only trims the height, and the views follow that by
+        // themselves: drawing the page again would take an open sheet from under the finger
+        val was = drawnFor; drawnFor = Configuration(c)
+        if (editing != null && was != null && was.screenWidthDp == c.screenWidthDp && was.orientation == c.orientation && was.densityDpi == c.densityDpi &&
+            was.fontScale == c.fontScale && was.uiMode == c.uiMode && kotlin.math.abs(was.screenHeightDp - c.screenHeightDp) <= 100) return
         // Drawing the page again takes an open sheet with it: Deroga's is put back as it was
         val open = rolling
         editing = null; Sounds.stopPreview()
@@ -168,7 +176,7 @@ class MainActivity : Activity() {
                 rolled -> "Usually ${Deroga.clock(exempt.first.time)}"
                 else -> {
                     val (a, d) = exempt; val day = Deroga.onDay(d.date, today)
-                    if (d.at == null) "${Deroga.clock(a.time)} is off $day" else "${Deroga.clock(a.time)} moved to ${Deroga.clock(d.at)} $day"
+                    if (d.at == null) "Off $day" else "${Deroga.clock(a.time)} moved to ${Deroga.clock(d.at)} $day"
                 }
             }
             rollBtn = text(label, 13.5f, if (exempt != null) Kit.CHAMPAGNE else Kit.INK, 500).apply {
