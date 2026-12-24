@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
+import android.view.View
 import android.widget.LinearLayout
 import com.cerniera.kit.Card
 import com.cerniera.kit.ChoiceList
@@ -42,6 +43,11 @@ private const val ASK_SLEEP = 33
 
 class MainActivity : Activity() {
     private var editing: Sheet? = null
+    /** The Deroga sheet while it is open (alarm, and the time under the needle), so a fold or a turn keeps it. */
+    private var rolling: Pair<Int, java.time.LocalTime?>? = null
+    private lateinit var panes: Panes
+    /** The window the page was last drawn for, to tell a fold or a turn from a taskbar's few dp. */
+    private var drawnFor: Configuration? = null
     private var pickedSound: ((String?) -> Unit)? = null
     /** Last night as a line for the Morning settings, read in the background on each return. */
     private var lastNight: String? = null
@@ -54,6 +60,7 @@ class MainActivity : Activity() {
         Kit.follow(this)
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        drawnFor = Configuration(resources.configuration)
         render()
         // For the emulator walk-through: open straight into the dawn preview or the bedside clock
         when (intent?.getStringExtra("open")) {
@@ -64,6 +71,8 @@ class MainActivity : Activity() {
                         ?.takeIf { it.size == 4 }?.let { android.graphics.Rect(it[0], it[1], it[2], it[3]) }
                 startForegroundService(Intent(this, RingService::class.java).setAction(RingService.PREVIEW))
             }
+            // Tests: the next alarm's one-day exemption
+            "deroga" -> Alarms.next(this)?.let { derogate(it.id) }
             "bedside" -> {
                 // Tests choose the screen saver's style: --es night SKY
                 val night = intent.getStringExtra("night")
@@ -113,12 +122,25 @@ class MainActivity : Activity() {
         if (requestCode == ASK_CALENDAR && editing == null) render()
     }
 
-    override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); Kit.follow(this); render() }
+    override fun onConfigurationChanged(c: Configuration) { 
+        super.onConfigurationChanged(c); Kit.follow(this)
+        // The system's taskbar coming or going only trims the height, and the views follow that by
+        // themselves: drawing the page again would take an open sheet from under the finger. Orientation isn't asked: the main screen upright is so
+        // nearly square that a taskbar alone turns it "landscape", while a real turn changes the width
+        val was = drawnFor; drawnFor = Configuration(c)
+        if (editing != null && was != null && was.screenWidthDp == c.screenWidthDp && was.densityDpi == c.densityDpi &&
+            was.fontScale == c.fontScale && was.uiMode == c.uiMode && kotlin.math.abs(was.screenHeightDp - c.screenHeightDp) <= 100) return
+        // Drawing the page again takes an open sheet with it: Deroga's is put back as it was
+        val open = rolling
+        editing = null; Sounds.stopPreview()
+        render()
+        open?.let { (id, at) -> derogate(id, at) }
+    }
 
     private fun render() {
         window.statusBarColor = Kit.GROUND; window.navigationBarColor = Kit.GROUND
         val s = Screen(this, "Sveglia", "Cerniera · Alarm")
-        val panes = Panes(this, s)
+        panes = Panes(this, s)
         val now = Alarm.now()
         val next = Alarms.next(this, now)
 
@@ -127,19 +149,55 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = rounded(Kit.SURFACE, px(26).toFloat(), Kit.HAIRLINE, px(1))
-            setPadding(px(22), px(20), px(16), px(20))
+            setPadding(px(22), px(20), px(16), px(14))
         }
+        val list = Alarms.all(this)
+        // Deroga (24 Dec 2026): the first exemption still to come, and whether it is the next ring
+        val exempt = list.mapNotNull { a -> Alarms.standing(this, a, now)?.let { a to it } }.minByOrNull { (a, d) -> d.date.atTime(d.at ?: a.time) }
+        val rolled = next != null && !next.snooze && exempt != null && exempt.first.id == next.id && exempt.second.at != null
+        val today = now.toLocalDate()
         val words = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        words.addView(text(if (next?.snooze == true) "SNOOZED" else "NEXT", 11f, Kit.CHAMPAGNE, 500).apply { letterSpacing = 0.22f })
-        words.addView(text(next?.let { "%02d:%02d".format(it.ring.hour, it.ring.minute) } ?: "—", 56f, Kit.INK, displayFace = true))
+        words.addView(text(when {
+            next == null -> "NEXT"
+            next.snooze -> "SNOOZED"
+            rolled -> "${Deroga.day(next.ring.toLocalDate(), today).uppercase()} ONLY"
+            // With a ring let off, say which day the next one is
+            exempt != null -> "NEXT · ${Deroga.day(next.ring.toLocalDate(), today).uppercase()}"
+            else -> "NEXT"
+        }, 11f, Kit.CHAMPAGNE, 500).apply { letterSpacing = 0.22f })
+        words.addView(text(next?.let { "%02d:%02d".format(it.ring.hour, it.ring.minute) } ?: "—", 56f, if (rolled) Kit.CHAMPAGNE else Kit.INK, displayFace = true))
         words.addView(text(next?.let { Alarm.until(now, it.ring) + (it.dawnStart?.let { d -> " · dawn from %02d:%02d".format(d.hour, d.minute) } ?: "") } ?: "No alarms set",
             14f, Kit.MUTED).apply { tag = SECONDARY })
+        // The way in: says what it would change, or what is already changed. The whole card opens it too
+        var rollBtn: View? = null
+        val target = exempt?.first?.id ?: next?.takeIf { !it.snooze }?.id
+        if (target != null) {
+            val label = when {
+                exempt == null -> "Change ${Deroga.day(next!!.ring.toLocalDate(), today)} only"
+                rolled -> "Usually ${Deroga.clock(exempt.first.time)}"
+                else -> {
+                    val (a, d) = exempt; val day = Deroga.onDay(d.date, today)
+                    if (d.at == null) "Off $day" else "${Deroga.clock(a.time)} moved to ${Deroga.clock(d.at)} $day"
+                }
+            }
+            rollBtn = text(label, 13.5f, if (exempt != null) Kit.CHAMPAGNE else Kit.INK, 500).apply {
+                gravity = Gravity.CENTER; minHeight = px(48)
+                // 48 dp to the thumb, 36 to the eye
+                background = android.graphics.drawable.InsetDrawable(rounded(if (exempt != null) com.cerniera.kit.withAlpha(Kit.CHAMPAGNE, 0.12f) else 0, px(18).toFloat(),
+                    if (exempt != null) com.cerniera.kit.withAlpha(Kit.CHAMPAGNE, 0.5f) else Kit.HAIRLINE, px(1)), 0, px(6), 0, px(6))
+                // After the background, which brings its own padding
+                setPadding(px(16), px(6), px(16), px(6))
+                isClickable = true; pressable()
+                setOnClickListener { derogate(target) }
+            }
+            words.addView(rollBtn, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(6) })
+        }
+        next?.takeIf { !it.snooze }?.let { n -> hero.setOnClickListener { derogate(n.id) } }
         hero.addView(words, LinearLayout.LayoutParams(0, -2, 1f))
         hero.addView(ClockView(this).apply { dawn = 0.55f; showTime = false; skyAt = next?.ring?.toInstant()?.toEpochMilli() ?: 0L; background = rounded(0, px(18).toFloat()); clipToOutline = true; outlineProvider = android.view.ViewOutlineProvider.BACKGROUND },
             LinearLayout.LayoutParams(px(88), px(116)))
         panes.add(hero, px(22))
 
-        val list = Alarms.all(this)
         val addBtn = primary("Add an alarm", filled = list.isEmpty()) { edit(null) }
         panes.add(addBtn, px(12))
 
@@ -159,6 +217,7 @@ class MainActivity : Activity() {
         // the doctrine card; the doctrine itself now lives on the studio's site only.
         s.add(howItWorks("The drums, the dawn, the sky and the fold", listOf(
             "Setting the time" to "The time drums roll with your finger and settle on the nearest number. The sun is one body with the sky: the whole screen warms as it climbs.",
+            "One day only" to "Tap the next alarm to roll it for that day alone: left for earlier, right for later, or not at all. The alarm itself never changes, and its usual time is back the next time it's due, with nothing to undo.",
             "At night and at dawn" to "At night the screen holds only the time and the hours until the alarm. During the dawn nothing else appears until you touch it; at the ring, one line says what the day holds.",
             "The wake screen" to "Its controls wait for a touch during the dawn and recede after 3.2 seconds. Permissions show only when one is missing.",
             "The sky" to "The sun is the real one over the phone, the same as Solco's. The alarm brings the light, but the sun only appears when it is really up: on a winter morning before first light, only the horizon warms.",
@@ -193,7 +252,11 @@ class MainActivity : Activity() {
         if (list.isNotEmpty()) {
             val c = Card(this)
             list.forEach { a ->
-                val sub = listOfNotNull(a.repeats(), if (a.dawn > 0) "dawn ${a.dawn} min" else "no dawn", a.label.takeIf { it.isNotBlank() }).joinToString(" · ")
+                val one = Alarms.standing(this, a, now)?.let { d ->
+                    val day = Deroga.day(d.date, today)
+                    if (d.at == null) "off ${Deroga.onDay(d.date, today)}" else "${Deroga.clock(d.at)} $day only"
+                }
+                val sub = listOfNotNull(one?.replaceFirstChar { it.uppercase() }, a.repeats(), if (a.dawn > 0) "dawn ${a.dawn} min" else "no dawn", a.label.takeIf { it.isNotBlank() }).joinToString(" · ")
                 val row = Row(this, "%02d:%02d".format(a.hour, a.minute), sub, Toggle(this, a.enabled) { on -> Alarms.put(this, a.copy(enabled = on)); render() }) { edit(a) }
                 row.titleView.apply { typeface = Kit.display(context); textSize = 30f; setTextColor(if (a.enabled) Kit.INK else Kit.MUTED) }
                 c.row(row)
@@ -286,7 +349,67 @@ class MainActivity : Activity() {
         }
 
         setContentView(root)
-        panes.record(root, mapOf("next" to hero, "add" to addBtn, "first-alarm" to firstAlarm))
+        panes.record(root, mapOf("next" to hero, "add" to addBtn, "first-alarm" to firstAlarm, "roll" to rollBtn))
+    }
+
+    // ---- Deroga: one day only ----------------------------------------------------------------
+
+    /**
+     * The next ring of alarm [id], rolled for its day alone. [at] is where the drum was when the phone
+     * was folded or turned with the sheet open.
+     */
+    private fun derogate(id: Int, at: java.time.LocalTime? = null) {
+        if (editing != null) return
+        val a = Alarms.get(this, id) ?: return
+        val now = Alarm.now()
+        val date = Alarms.derogaDate(this, a, now) ?: return
+        val standing = Alarms.standing(this, a, now)
+        val stops = Deroga.stops(a, date, now)
+        if (stops.isEmpty()) return
+        val day = Deroga.day(date, now.toLocalDate()); val on = Deroga.onDay(date, now.toLocalDate())
+        var chosen = at ?: standing?.at ?: a.time
+        chosen = stops.firstOrNull { it >= chosen } ?: stops.last()
+        rolling = id to chosen
+        fun apply(d: Deroga?) { Alarms.derogate(this, id, d) }
+        editing = Sheet.show(this, day.replaceFirstChar { it.uppercase() } + " only", onClose = { editing = null; rolling = null; render() },
+            action = "Set" to { sh -> apply(Deroga(date, chosen)); sh.dismiss() }) { sh ->
+            val shift = text("", 16f, Kit.INK, 500)
+            val dawn = text("", 13.5f, Kit.MUTED)
+            fun describe() {
+                val silent = standing != null && standing.at == null && chosen == a.time
+                shift.text = if (silent) "Not ringing $on" else Deroga.shift(a.time, chosen)
+                val rise = java.time.ZonedDateTime.of(date, chosen, now.zone).minusMinutes(a.dawn.toLong())
+                dawn.text = if (silent) "Roll it to a time, or put the usual one back" else if (a.dawn > 0 && rise.isAfter(Alarm.now())) "Dawn from ${Deroga.clock(rise.toLocalTime())}" else "No dawn before it"
+            }
+            describe()
+            val drum = RollDial(this, stops, a.time, chosen) { t -> chosen = t; rolling = id to t; describe() }
+            val words = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            words.addView(shift)
+            words.addView(dawn, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(2) })
+            words.addView(text(Deroga.after(a, date, now), 13.5f, Kit.MUTED), LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8) })
+            val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            fun button(label: String, onTap: () -> Unit) = primary(label, filled = false) { onTap(); sh.dismiss() }.apply {
+                textSize = 15f; setPadding(px(8), px(14), px(8), px(14))
+                buttons.addView(this, LinearLayout.LayoutParams(0, -1, 1f).apply { if (buttons.childCount > 0) marginStart = px(10) })
+            }
+            val skip = if (standing == null || standing.at != null) button("Not at all $on") { apply(Deroga(date, null)) } else null
+            val back = if (standing != null && a.time in stops) button("Back to ${Deroga.clock(a.time)}") { apply(null) } else null
+            // On the cover turned there is no height to spare: the drum beside its words
+            if (resources.configuration.screenHeightDp < 480 && resources.configuration.screenWidthDp >= 560) {
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                val side = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                side.addView(words); side.addView(buttons, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(14) })
+                row.addView(drum, LinearLayout.LayoutParams(0, -2, 1.1f))
+                row.addView(side, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = px(20) })
+                sh.body.addView(row)
+            } else {
+                sh.body.addView(drum)
+                sh.body.addView(words, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(16) })
+                sh.body.addView(buttons, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(18) })
+            }
+            // For the shapes test: where things came to rest once the sheet has risen
+            sh.body.postDelayed({ if (sh.body.isAttachedToWindow) panes.write(findViewById(android.R.id.content), mapOf("drum" to drum, "skip" to skip, "back" to back), "deroga-layout.json") }, 1200)
+        }
     }
 
     // ---- Editing -----------------------------------------------------------------------------
@@ -299,7 +422,9 @@ class MainActivity : Activity() {
         var sound = start.sound
         lateinit var label: android.widget.EditText
         editing = Sheet.show(this, if (a == null) "New alarm" else "Alarm", onClose = { editing = null; Sounds.stopPreview() }, action = "Save" to { sh ->
-            Alarms.put(this, Alarm(start.id, hour, minute, days.toSet(), label.text.toString().trim(), dawn, true, sound))
+            Alarms.put(this, Alarm(start.id, hour, minute, days.toSet(), label.text.toString().trim(), dawn, true, sound,
+                // A day's exemption outlives a new sound or label, but not a new time or days
+                start.deroga?.takeIf { hour == start.hour && minute == start.minute && days.toSet() == start.days }))
             sh.dismiss(); render()
         }) { sh ->
             sh.body.addView(TimeDial(this, hour, minute) { h, m -> hour = h; minute = m })

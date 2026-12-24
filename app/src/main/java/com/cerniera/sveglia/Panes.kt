@@ -49,17 +49,19 @@ class Panes(private val a: Activity, val screen: Screen) {
      */
     fun record(root: View, parts: Map<String, View?>) {
         root.viewTreeObserver.addOnGlobalLayoutListener(object : ViewTreeObserver.OnGlobalLayoutListener {
-            override fun onGlobalLayout() {
-                if (root.height <= 0) return
-                fun box(v: View): String { val p = IntArray(2); v.getLocationInWindow(p); return "[${p[0]}, ${p[1]}, ${p[0] + v.width}, ${p[1] + v.height}]" }
-                val inset = root.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars())
-                val o = IntArray(2).also { root.getLocationInWindow(it) }
-                val boxes = parts.entries.filter { it.value != null && it.value!!.height > 0 }.joinToString(", ") { "\"${it.key}\": ${box(it.value!!)}" }
-                val turn = a.display?.rotation ?: 0
-                val json = "{\"wide\": $wide, \"rotation\": $turn, \"origin\": [${o[0]}, ${o[1]}], \"view\": [${root.width}, ${root.height}], " +
-                    "\"insets\": [${inset?.left ?: 0}, ${inset?.top ?: 0}, ${inset?.right ?: 0}, ${inset?.bottom ?: 0}], \"parts\": {$boxes}}"
-                runCatching { java.io.File(a.filesDir, "layout.json").writeText(json) }
-            }
+            override fun onGlobalLayout() { if (root.height > 0) write(root, parts, "layout.json") }
         })
+    }
+
+    /** One record of where [parts] are now, in files/[file]. */
+    fun write(root: View, parts: Map<String, View?>, file: String) {
+        fun box(v: View): String { val p = IntArray(2); v.getLocationInWindow(p); return "[${p[0]}, ${p[1]}, ${p[0] + v.width}, ${p[1] + v.height}]" }
+        val inset = root.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars())
+        val o = IntArray(2).also { root.getLocationInWindow(it) }
+        val boxes = parts.entries.filter { it.value != null && it.value!!.height > 0 }.joinToString(", ") { "\"${it.key}\": ${box(it.value!!)}" }
+        val turn = a.display?.rotation ?: 0
+        val json = "{\"wide\": $wide, \"rotation\": $turn, \"origin\": [${o[0]}, ${o[1]}], \"view\": [${root.width}, ${root.height}], " +
+            "\"insets\": [${inset?.left ?: 0}, ${inset?.top ?: 0}, ${inset?.right ?: 0}, ${inset?.bottom ?: 0}], \"parts\": {$boxes}}"
+        runCatching { java.io.File(a.filesDir, file).writeText(json) }
     }
 }

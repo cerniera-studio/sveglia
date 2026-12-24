@@ -114,6 +114,8 @@ object Morning {
         val e = firstEvent(c, dayStart, tomorrow.atTime(12, 0).atZone(now.zone)) ?: return null
         val wakeAt = e.start.minusMinutes(90).let { it.withMinute(it.minute - it.minute % 5).withSecond(0).withNano(0) }
         if (wakeAt.isBefore(dayStart) || !wakeAt.isAfter(now)) return null
+        // Tomorrow's alarm was let off on purpose (Deroga): don't offer another
+        if (Alarms.all(c).any { it.enabled && it.deroga?.date == tomorrow && it.deroga.at == null }) return null
         val covered = Alarms.all(c).any { a ->
             val r = a.next(tomorrow.atStartOfDay(now.zone).minusSeconds(1))
             r != null && r.toLocalDate() == tomorrow && !r.isAfter(e.start.minusMinutes(30))

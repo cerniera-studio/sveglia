@@ -40,6 +40,7 @@ class RingService : Service() {
             PREVIEW -> { foreground(-1); preview() }
             STOP -> stop(snooze = false)
             SNOOZE -> stop(snooze = true)
+            QUIET -> quiet()
             else -> stopSelf()
         }
         return START_NOT_STICKY
@@ -178,6 +179,12 @@ class RingService : Service() {
         }, 30_000)
     }
 
+    /** Deroga moved this alarm while its dawn was rising: the dawn ends, and nothing is marked as rung. */
+    private fun quiet() {
+        if (Live.phase == Live.Phase.DAWN) { h.removeCallbacksAndMessages(null); Live.end(snoozed = false); stopForeground(STOP_FOREGROUND_REMOVE) }
+        if (Live.phase == Live.Phase.IDLE) stopSelf()
+    }
+
     private fun stop(snooze: Boolean) {
         val id = Live.id
         h.removeCallbacksAndMessages(null)
@@ -232,6 +239,7 @@ class RingService : Service() {
         const val CHANNEL = "alarm"
         const val STOP = "com.cerniera.sveglia.STOP"
         const val SNOOZE = "com.cerniera.sveglia.SNOOZE"
+        const val QUIET = "com.cerniera.sveglia.QUIET"
         const val PREVIEW = "com.cerniera.sveglia.PREVIEW"
 
         fun send(c: Context, action: String) = c.startService(Intent(c, RingService::class.java).setAction(action))
