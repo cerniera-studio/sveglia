@@ -10,6 +10,7 @@ import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import com.cerniera.kit.HoldsDrag
 import com.cerniera.kit.Kit
 import com.cerniera.kit.px
 import com.cerniera.kit.rounded
@@ -221,12 +222,13 @@ class Pusher(ctx: Context, var label: String, private val onPush: () -> Unit) : 
  * drums turn: the numbers roll with the finger and settle with a tick for each step.
  */
 @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
-class LengthDial(ctx: Context, ms: Long, private val changed: (Long) -> Unit) : View(ctx) {
+class LengthDial(ctx: Context, ms: Long, private val changed: (Long) -> Unit) : View(ctx), HoldsDrag {
     private val sizes = intArrayOf(24, 60, 60)
     private val pos = floatArrayOf((ms / 3_600_000).toFloat(), (ms / 60_000 % 60).toFloat(), (ms / 1000 % 60).toFloat())
     private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private var active = -1
     private var lastY = 0f
+    private var roll: ValueAnimator? = null
 
     init { background = rounded(Kit.RAISED, ctx.px(24).toFloat(), Kit.HAIRLINE, ctx.px(1)); describe() }
 
@@ -240,16 +242,16 @@ class LengthDial(ctx: Context, ms: Long, private val changed: (Long) -> Unit) : 
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { active = (e.x / (width / 3f)).toInt().coerceIn(0, 2); lastY = e.y; parent.requestDisallowInterceptTouchEvent(true) }
+            MotionEvent.ACTION_DOWN -> { roll?.cancel(); active = (e.x / (width / 3f)).toInt().coerceIn(0, 2); lastY = e.y; parent.requestDisallowInterceptTouchEvent(true) }
             MotionEvent.ACTION_MOVE -> if (active >= 0) {
                 val before = value(active)
                 pos[active] -= (e.y - lastY) / step(); lastY = e.y
-                if (value(active) != before) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                if (value(active) != before) { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); describe(); changed(length) }
                 invalidate()
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (active >= 0) {
                 val i = active; val from = pos[i]; val to = from.roundToInt().toFloat()
-                ValueAnimator.ofFloat(from, to).apply {
+                roll = ValueAnimator.ofFloat(from, to).apply {
                     duration = Kit.GLIDE.toLong(); interpolator = Kit.ease
                     addUpdateListener { pos[i] = it.animatedValue as Float; invalidate() }
                     addListener(object : android.animation.AnimatorListenerAdapter() { override fun onAnimationEnd(a: android.animation.Animator) { describe(); changed(length) } })
@@ -260,6 +262,8 @@ class LengthDial(ctx: Context, ms: Long, private val changed: (Long) -> Unit) : 
         }
         return true
     }
+
+    override fun onDetachedFromWindow() { roll?.cancel(); super.onDetachedFromWindow() }
 
     private fun describe() { contentDescription = "Timer length " + Chrono.words(length) }
 

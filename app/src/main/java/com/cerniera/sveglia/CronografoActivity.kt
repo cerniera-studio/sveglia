@@ -45,6 +45,10 @@ class CronografoActivity : Activity(), Hinge.Listener {
     private enum class Face { STOPWATCH, TIMER }
     private var face = Face.TIMER
     private var sheet: Sheet? = null
+    /** What that sheet holds, so a fold, a turn or a return keeps it: a new timer, or the one held. */
+    private var adding: TimerDraft? = null
+    private var holding: Int? = null
+    private var drawnFor: Configuration? = null
     private var dial: ChronoDial? = null
     private val pushers = mutableListOf<Pusher>()
     private var hinge: Hinge? = null
@@ -59,9 +63,25 @@ class CronografoActivity : Activity(), Hinge.Listener {
         setShowWhenLocked(true)
         lengthChosen = Chrono.lastLength(this)
         face = if (Chrono.timers(this).isEmpty() && Chrono.watch(this).let { it.running || it.banked > 0 }) Face.STOPWATCH else Face.TIMER
+        drawnFor = Configuration(resources.configuration)
+        // Back after Android cleared Sveglia from memory: put back what was open, and don't start a
+        // timer that was asked for once a second time
+        if (saved != null) {
+            saved.getString("face")?.let { f -> face = Face.valueOf(f) }
+            render()
+            saved.getBundle("adding")?.let { addSheet(TimerDraft.from(it)) }
+            return
+        }
         seedForTests()
         if (!handle(intent)) return
         render()
+    }
+
+    override fun onSaveInstanceState(out: Bundle) {
+        super.onSaveInstanceState(out)
+        out.putString("face", face.name)
+        val open = sheet?.takeIf { !it.closing } ?: return
+        adding?.let { it.place.note(this, open); out.putBundle("adding", it.save()) }
     }
 
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); setIntent(i); if (handle(i)) render() }
@@ -123,7 +143,18 @@ class CronografoActivity : Activity(), Hinge.Listener {
         dial?.removeCallbacks(tick)
     }
 
-    override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); Kit.follow(this); render() }
+    override fun onConfigurationChanged(c: Configuration) {
+        super.onConfigurationChanged(c); Kit.follow(this)
+        val was = drawnFor; drawnFor = Configuration(c)
+        val open = sheet?.takeIf { !it.closing }
+        if (open != null && sameWindow(was, c)) return
+        val add = adding.takeIf { open != null }?.also { it.place.note(this, open!!) }
+        val held = holding.takeIf { open != null }
+        sheet = null; adding = null; holding = null
+        render()
+        add?.let { addSheet(it) }
+        held?.let { id -> Chrono.timers(this).firstOrNull { it.id == id }?.let { timerSheet(it) } }
+    }
 
     /** The half-folded worktop posture comes and goes with the hinge, not with a configuration change. */
     override fun onAngle(angle: Float) {
@@ -360,7 +391,8 @@ class CronografoActivity : Activity(), Hinge.Listener {
     }
 
     private fun timerSheet(t: Chrono.Timer) {
-        sheet = Sheet.show(this, t.label.ifBlank { Chrono.words(t.length) }, onClose = { sheet = null; render() }) { sh ->
+        holding = t.id
+        sheet = Sheet.show(this, t.label.ifBlank { Chrono.words(t.length) }, onClose = { sheet = null; holding = null; render() }) { sh ->
             val n = System.currentTimeMillis()
             sh.body.addView(primary("+1 min") { Chrono.put(this, Chrono.addMinute(t, n)); sh.dismiss() })
             sh.body.addView(primary("Reset to ${Chrono.words(t.length)}", filled = false) { Chrono.put(this, Chrono.reset(t)); sh.dismiss() },
@@ -370,19 +402,20 @@ class CronografoActivity : Activity(), Hinge.Listener {
         }
     }
 
-    private fun addSheet() {
-        var len = lengthChosen
+    private fun addSheet(d: TimerDraft = TimerDraft(lengthChosen)) {
+        adding = d
         lateinit var label: android.widget.EditText
-        sheet = Sheet.show(this, "New timer", onClose = { sheet = null; render() }, action = "Start" to { sh ->
-            if (len >= 1000) Chrono.begin(this, len, label.text.toString().trim()); sh.dismiss()
+        sheet = Sheet.show(this, "New timer", onClose = { sheet = null; adding = null; render() }, action = "Start" to { sh ->
+            if (d.length >= 1000) Chrono.begin(this, d.length, d.label.trim()); sh.dismiss()
         }) { sh ->
-            val ld = LengthDial(this, len) { len = it }
+            val ld = LengthDial(this, d.length) { d.length = it }
             sh.body.addView(ld)
             val presets = listOf(1, 3, 5, 10, 15, 30, 60)
-            sh.body.addView(Chips(this, presets.map { if (it == 60) "1 h" else "$it min" }, -1) { i -> len = presets[i] * 60_000L; ld.set(len) },
+            sh.body.addView(Chips(this, presets.map { if (it == 60) "1 h" else "$it min" }, -1) { i -> d.length = presets[i] * 60_000L; ld.set(d.length) },
                 LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(10) })
-            label = field("Label (optional)")
+            label = field("Label (optional)", d.label).apply { onWords { d.label = it } }
             sh.body.addView(label, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(10); bottomMargin = px(16) })
+            d.place.restore(this, sh, label)
         }
     }
 
