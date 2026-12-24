@@ -125,9 +125,10 @@ class MainActivity : Activity() {
     override fun onConfigurationChanged(c: Configuration) { 
         super.onConfigurationChanged(c); Kit.follow(this)
         // The system's taskbar coming or going only trims the height, and the views follow that by
-        // themselves: drawing the page again would take an open sheet from under the finger
+        // themselves: drawing the page again would take an open sheet from under the finger. Orientation isn't asked: the main screen upright is so
+        // nearly square that a taskbar alone turns it "landscape", while a real turn changes the width
         val was = drawnFor; drawnFor = Configuration(c)
-        if (editing != null && was != null && was.screenWidthDp == c.screenWidthDp && was.orientation == c.orientation && was.densityDpi == c.densityDpi &&
+        if (editing != null && was != null && was.screenWidthDp == c.screenWidthDp && was.densityDpi == c.densityDpi &&
             was.fontScale == c.fontScale && was.uiMode == c.uiMode && kotlin.math.abs(was.screenHeightDp - c.screenHeightDp) <= 100) return
         // Drawing the page again takes an open sheet with it: Deroga's is put back as it was
         val open = rolling

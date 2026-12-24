@@ -29,6 +29,11 @@ stored() { adb shell run-as $PKG cat shared_prefs/sveglia.xml | tr -d '\r' | sed
 
 if [ "$1" = shape ]; then
   sheet; adb exec-out screencap -p > "shot-shape-$2-deroga.png"
+  # In the picture too, not only in the record: with the sheet up, the page beside it is dimmed
+  adb exec-out screencap | python3 -c "
+import sys,struct
+b=sys.stdin.buffer.read(); w,h=struct.unpack('<II',b[:8]); o=len(b)-w*h*4+(h*3//10*w+5)*4
+print('::error::Deroga, $2: the sheet is not up in the picture' if b[o]>0xC0 else '::notice::Deroga, $2: the sheet is up')" | tee -a shapes.txt
   python3 - "$2" "$(adb shell run-as $PKG cat files/deroga-layout.json 2>/dev/null)" <<'PY' | tee -a shapes.txt
 import sys, json
 n = sys.argv[1]
