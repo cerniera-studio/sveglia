@@ -43,6 +43,8 @@ private const val ASK_SLEEP = 33
 
 class MainActivity : Activity() {
     private var editing: Sheet? = null
+    /** The alarm in that sheet while it is added or edited, so a fold, a turn or a return keeps it. */
+    private var drafting: Draft? = null
     /** The Deroga sheet while it is open (alarm, and the time under the needle), so a fold or a turn keeps it. */
     private var rolling: Pair<Int, java.time.LocalTime?>? = null
     private lateinit var panes: Panes
@@ -62,6 +64,12 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         drawnFor = Configuration(resources.configuration)
         render()
+        // Back after Android cleared Sveglia from memory: the open sheet first, and nothing opened twice
+        if (saved != null) {
+            saved.getBundle("draft")?.let { Draft.from(this, it) }?.let { edit(it) }
+            saved.getInt("roll", -1).takeIf { it >= 0 }?.let { derogate(it, java.time.LocalTime.of(saved.getInt("rollAt") / 60, saved.getInt("rollAt") % 60)) }
+            return
+        }
         // For the emulator walk-through: open straight into the dawn preview or the bedside clock
         when (intent?.getStringExtra("open")) {
             "preview" -> {
@@ -82,6 +90,13 @@ class MainActivity : Activity() {
                 startActivity(Intent(this, BedsideActivity::class.java).putExtra(BedsideActivity.EXTRA, pin))
             }
         }
+    }
+
+    override fun onSaveInstanceState(out: Bundle) {
+        super.onSaveInstanceState(out)
+        val open = editing?.takeIf { !it.closing } ?: return
+        drafting?.let { it.place.note(this, open); out.putBundle("draft", it.save()) }
+        rolling?.let { (id, at) -> if (at != null) { out.putInt("roll", id); out.putInt("rollAt", at.hour * 60 + at.minute) } }
     }
 
     /** Coming back from a picker leaves an open sheet as it was. */
@@ -124,17 +139,17 @@ class MainActivity : Activity() {
 
     override fun onConfigurationChanged(c: Configuration) { 
         super.onConfigurationChanged(c); Kit.follow(this)
-        // The system's taskbar coming or going only trims the height, and the views follow that by
-        // themselves: drawing the page again would take an open sheet from under the finger. Orientation isn't asked: the main screen upright is so
-        // nearly square that a taskbar alone turns it "landscape", while a real turn changes the width
         val was = drawnFor; drawnFor = Configuration(c)
-        if (editing != null && was != null && was.screenWidthDp == c.screenWidthDp && was.densityDpi == c.densityDpi &&
-            was.fontScale == c.fontScale && was.uiMode == c.uiMode && kotlin.math.abs(was.screenHeightDp - c.screenHeightDp) <= 100) return
-        // Drawing the page again takes an open sheet with it: Deroga's is put back as it was
-        val open = rolling
-        editing = null; Sounds.stopPreview()
+        val open = editing?.takeIf { !it.closing }
+        if (open != null && sameWindow(was, c)) return
+        // Drawing the page again takes an open sheet with it, so it is put back just as it was
+        val alarm = drafting.takeIf { open != null }?.also { it.place.note(this, open!!) }
+        val roll = rolling.takeIf { open != null }
+        editing = null; drafting = null; rolling = null
+        Sounds.stopPreview()
         render()
-        open?.let { (id, at) -> derogate(id, at) }
+        alarm?.let { edit(it) }
+        roll?.let { (id, at) -> derogate(id, at) }
     }
 
     private fun render() {
@@ -414,31 +429,29 @@ class MainActivity : Activity() {
 
     // ---- Editing -----------------------------------------------------------------------------
 
-    private fun edit(a: Alarm?) {
-        val start = a ?: Alarm(Alarms.newId(this), 7, 0, setOf(1, 2, 3, 4, 5), sound = Sounds.default(this))
-        var hour = start.hour; var minute = start.minute
-        val days = start.days.toMutableSet()
-        var dawn = start.dawn
-        var sound = start.sound
+    private fun edit(a: Alarm?) = edit(Draft(a ?: Draft.blank(this), isNew = a == null))
+
+    /** The sheet for one alarm, from [d] on: fresh, or put back after a fold, a turn or a return. */
+    private fun edit(d: Draft) {
+        val start = d.start
         lateinit var label: android.widget.EditText
-        editing = Sheet.show(this, if (a == null) "New alarm" else "Alarm", onClose = { editing = null; Sounds.stopPreview() }, action = "Save" to { sh ->
-            Alarms.put(this, Alarm(start.id, hour, minute, days.toSet(), label.text.toString().trim(), dawn, true, sound,
-                // A day's exemption outlives a new sound or label, but not a new time or days
-                start.deroga?.takeIf { hour == start.hour && minute == start.minute && days.toSet() == start.days }))
-            sh.dismiss(); render()
+        drafting = d
+        editing = Sheet.show(this, if (d.isNew) "New alarm" else "Alarm", onClose = { editing = null; drafting = null; Sounds.stopPreview(); render() }, action = "Save" to { sh ->
+            Alarms.put(this, d.alarm()); sh.dismiss()
         }) { sh ->
-            sh.body.addView(TimeDial(this, hour, minute) { h, m -> hour = h; minute = m })
+            val days = d.days
+            val note = text("", 13f, Kit.MUTED)
+            fun describe() { note.text = start.copy(days = days.toSet()).repeats().let { if (it == "Once") "Once, at the next %02d:%02d".format(d.hour, d.minute) else it } }
+            sh.body.addView(TimeDial(this, d.hour, d.minute) { h, m -> d.hour = h; d.minute = m; describe() })
 
             // Days: seven small rounds, champagne when chosen. None chosen means once.
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            val note = text("", 13f, Kit.MUTED)
-            fun describe() { note.text = start.copy(days = days.toSet()).repeats().let { if (it == "Once") "Once, at the next %02d:%02d".format(hour, minute) else it } }
             "MTWTFSS".forEachIndexed { i, ch ->
-                val d = i + 1
+                val day = i + 1
                 val v = text(ch.toString(), 14f, Kit.INK, 500).apply { gravity = Gravity.CENTER; isClickable = true; pressable() }
-                fun paint() { val on = d in days; v.setTextColor(if (on) Kit.GROUND else Kit.INK); v.background = rounded(if (on) Kit.CHAMPAGNE else Kit.RAISED, 100f) }
+                fun paint() { val on = day in days; v.setTextColor(if (on) Kit.GROUND else Kit.INK); v.background = rounded(if (on) Kit.CHAMPAGNE else Kit.RAISED, 100f) }
                 paint()
-                v.setOnClickListener { if (d in days) days -= d else days += d; paint(); describe() }
+                v.setOnClickListener { if (day in days) days -= day else days += day; paint(); describe() }
                 row.addView(v, LinearLayout.LayoutParams(0, px(40), 1f).apply { if (i > 0) marginStart = px(6) })
             }
             describe()
@@ -447,32 +460,34 @@ class MainActivity : Activity() {
 
             sh.body.addView(text("DAWN", 10.5f, Kit.MUTED, 500).apply { letterSpacing = 0.2f }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(18) })
             val dawns = listOf(0, 10, 20, 30)
-            sh.body.addView(Segmented(this, listOf("None", "10 min", "20 min", "30 min"), dawns.indexOf(dawn).coerceAtLeast(0)) { dawn = dawns[it] },
+            sh.body.addView(Segmented(this, listOf("None", "10 min", "20 min", "30 min"), dawns.indexOf(d.dawn).coerceAtLeast(0)) { d.dawn = dawns[it] },
                 LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(6) })
 
-            label = field("Label (optional)", start.label)
+            label = field("Label (optional)", d.label).apply { onWords { d.label = it } }
             sh.body.addView(label, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(14) })
 
             // Sound: Sveglia's own, made for the dawn, or any of the phone's (tap to hear a few seconds)
             sh.body.addView(text("SOUND", 10.5f, Kit.MUTED, 500).apply { letterSpacing = 0.2f }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(18) })
             val phoneDetail = { s: String? -> if (Sounds.own(this, s) == null && s != null) soundName(s) else "Choose from the phone's sounds" }
             val items = Sounds.OWN.map { Triple(it.name, it.detail, Sounds.painter(it.key)) } +
-                Triple("From the phone", phoneDetail(sound), Sounds.painter("phone"))
-            val chosen = Sounds.OWN.indexOfFirst { Sounds.uri(this, it.key) == sound }.let { if (it >= 0) it else items.size - 1 }
+                Triple("From the phone", phoneDetail(d.sound), Sounds.painter("phone"))
+            val chosen = Sounds.OWN.indexOfFirst { Sounds.uri(this, it.key) == d.sound }.let { if (it >= 0 && !d.fromPhone) it else items.size - 1 }
             sh.body.addView(ChoiceList(this, items, chosen) { i ->
-                if (i < Sounds.OWN.size) { sound = Sounds.uri(this, Sounds.OWN[i].key); Sounds.preview(this, sound) }
+                if (i < Sounds.OWN.size) { d.fromPhone = false; d.sound = Sounds.uri(this, Sounds.OWN[i].key); Sounds.preview(this, d.sound) }
                 else {
+                    d.fromPhone = true
                     Sounds.stopPreview()
                     startActivityForResult(Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
                         .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
                         .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
-                        .putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, sound?.takeIf { Sounds.own(this, it) == null }?.let(Uri::parse)), 7)
+                        .putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, d.sound?.takeIf { Sounds.own(this, it) == null }?.let(Uri::parse)), 7)
                 }
             }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8) })
-            pickedSound = { picked -> sound = picked }
+            pickedSound = { picked -> d.sound = picked }
 
-            if (a != null) sh.body.addView(primary("Delete", filled = false) { Alarms.remove(this, a.id); sh.dismiss(); render() },
+            if (!d.isNew) sh.body.addView(primary("Delete", filled = false) { Alarms.remove(this, start.id); sh.dismiss() },
                 LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(10) })
+            d.place.restore(this, sh, label)
         }
     }
 

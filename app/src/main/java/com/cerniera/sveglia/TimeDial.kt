@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import com.cerniera.kit.HoldsDrag
 import com.cerniera.kit.Kit
 import com.cerniera.kit.px
 import com.cerniera.kit.rounded
@@ -20,16 +21,18 @@ import kotlin.math.roundToInt
  * Setting a time by turning two drums: hours on the left, minutes on the right. Drag either one up
  * or down and its numbers roll with the finger, the neighbours fading as they leave the window;
  * let go and it settles on the nearest number on the family's curve, with a tick for each step.
+ * [changed] hears every number as it passes, so nothing is lost to a Save or a fold mid-roll.
  * Minutes move in ones; a quick flick carries on a little, the way a real drum would.
  */
 @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
-class TimeDial(ctx: Context, hour: Int, minute: Int, private val changed: (Int, Int) -> Unit) : View(ctx) {
+class TimeDial(ctx: Context, hour: Int, minute: Int, private val changed: (Int, Int) -> Unit) : View(ctx), HoldsDrag {
     private val drums = arrayOf(Drum(24, hour.toFloat()), Drum(60, minute.toFloat()))
     private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private var active = -1
     private var lastY = 0f
     private var lastT = 0L
     private var velocity = 0f
+    private var roll: ValueAnimator? = null
 
     val hour get() = drums[0].value()
     val minute get() = drums[1].value()
@@ -51,6 +54,7 @@ class TimeDial(ctx: Context, hour: Int, minute: Int, private val changed: (Int, 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                roll?.cancel()
                 active = if (e.x < width / 2f) 0 else 1
                 lastY = e.y; lastT = e.eventTime; velocity = 0f
                 parent.requestDisallowInterceptTouchEvent(true)
@@ -63,7 +67,7 @@ class TimeDial(ctx: Context, hour: Int, minute: Int, private val changed: (Int, 
                 val dt = (e.eventTime - lastT).coerceAtLeast(1)
                 velocity = velocity * 0.6f + (-dy / step() / dt * 1000f) * 0.4f
                 lastY = e.y; lastT = e.eventTime
-                if (d.value() != before) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                if (d.value() != before) passed()
                 invalidate()
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> settle(active)
@@ -79,12 +83,12 @@ class TimeDial(ctx: Context, hour: Int, minute: Int, private val changed: (Int, 
         val carry = (velocity * 0.18f).coerceIn(-8f, 8f)
         val to = (from + if (abs(velocity) > 3f) carry else 0f).roundToInt().toFloat()
         var lastV = d.value()
-        ValueAnimator.ofFloat(from, to).apply {
+        roll = ValueAnimator.ofFloat(from, to).apply {
             duration = (Kit.GLIDE + abs(to - from) * 30).toLong().coerceAtMost(700)
             interpolator = Kit.ease
             addUpdateListener {
                 d.pos = it.animatedValue as Float
-                if (d.value() != lastV) { lastV = d.value(); performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                if (d.value() != lastV) { lastV = d.value(); passed() }
                 invalidate()
             }
             doOnEnd { updateDescription(); changed(hour, minute) }
@@ -92,6 +96,10 @@ class TimeDial(ctx: Context, hour: Int, minute: Int, private val changed: (Int, 
         }
         active = -1
     }
+
+    private fun passed() { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); updateDescription(); changed(hour, minute) }
+
+    override fun onDetachedFromWindow() { roll?.cancel(); super.onDetachedFromWindow() }
 
     private fun ValueAnimator.doOnEnd(f: () -> Unit) = addListener(object : android.animation.AnimatorListenerAdapter() {
         override fun onAnimationEnd(a: android.animation.Animator) = f()
