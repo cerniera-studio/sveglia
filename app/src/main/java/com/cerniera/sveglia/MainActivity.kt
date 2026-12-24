@@ -151,12 +151,12 @@ class MainActivity : Activity() {
         words.addView(text(when {
             next == null -> "NEXT"
             next.snooze -> "SNOOZED"
-            rolled -> "NEXT · ${Deroga.day(next.ring.toLocalDate(), today).uppercase()} ONLY"
+            rolled -> "${Deroga.day(next.ring.toLocalDate(), today).uppercase()} ONLY"
             // With a ring let off, say which day the next one is
             exempt != null -> "NEXT · ${Deroga.day(next.ring.toLocalDate(), today).uppercase()}"
             else -> "NEXT"
         }, 11f, Kit.CHAMPAGNE, 500).apply { letterSpacing = 0.22f })
-        words.addView(text(next?.let { "%02d:%02d".format(it.ring.hour, it.ring.minute) } ?: "—", 56f, Kit.INK, displayFace = true))
+        words.addView(text(next?.let { "%02d:%02d".format(it.ring.hour, it.ring.minute) } ?: "—", 56f, if (rolled) Kit.CHAMPAGNE else Kit.INK, displayFace = true))
         words.addView(text(next?.let { Alarm.until(now, it.ring) + (it.dawnStart?.let { d -> " · dawn from %02d:%02d".format(d.hour, d.minute) } ?: "") } ?: "No alarms set",
             14f, Kit.MUTED).apply { tag = SECONDARY })
         // The way in: says what it would change, or what is already changed. The whole card opens it too
@@ -172,10 +172,12 @@ class MainActivity : Activity() {
                 }
             }
             rollBtn = text(label, 13.5f, if (exempt != null) Kit.CHAMPAGNE else Kit.INK, 500).apply {
-                gravity = Gravity.CENTER; minHeight = px(48); setPadding(px(14), px(6), px(14), px(6))
+                gravity = Gravity.CENTER; minHeight = px(48)
                 // 48 dp to the thumb, 36 to the eye
                 background = android.graphics.drawable.InsetDrawable(rounded(if (exempt != null) com.cerniera.kit.withAlpha(Kit.CHAMPAGNE, 0.12f) else 0, px(18).toFloat(),
                     if (exempt != null) com.cerniera.kit.withAlpha(Kit.CHAMPAGNE, 0.5f) else Kit.HAIRLINE, px(1)), 0, px(6), 0, px(6))
+                // After the background, which brings its own padding
+                setPadding(px(16), px(6), px(16), px(6))
                 isClickable = true; pressable()
                 setOnClickListener { derogate(target) }
             }
@@ -365,9 +367,10 @@ class MainActivity : Activity() {
             val shift = text("", 16f, Kit.INK, 500)
             val dawn = text("", 13.5f, Kit.MUTED)
             fun describe() {
-                shift.text = if (standing != null && standing.at == null && chosen == a.time) "Not ringing $on. Set brings it back" else Deroga.shift(a.time, chosen)
+                val silent = standing != null && standing.at == null && chosen == a.time
+                shift.text = if (silent) "Not ringing $on" else Deroga.shift(a.time, chosen)
                 val rise = java.time.ZonedDateTime.of(date, chosen, now.zone).minusMinutes(a.dawn.toLong())
-                dawn.text = if (a.dawn > 0 && rise.isAfter(Alarm.now())) "Dawn from ${Deroga.clock(rise.toLocalTime())}" else "No dawn before it"
+                dawn.text = if (silent) "Roll it to a time, or put the usual one back" else if (a.dawn > 0 && rise.isAfter(Alarm.now())) "Dawn from ${Deroga.clock(rise.toLocalTime())}" else "No dawn before it"
             }
             describe()
             val drum = RollDial(this, stops, a.time, chosen) { t -> chosen = t; rolling = id to t; describe() }

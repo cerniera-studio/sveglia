@@ -69,7 +69,7 @@ class DerogaTest {
     @Test fun aOneOffRollsToo() {
         val a = rolled(6, 15, Alarm(3, 7, 0))
         assertEquals(on(fri, 6, 15), a.next(on(thu, 21)))
-        assertEquals("This once only. The alarm stays set for 07:00, and switches itself off after it rings.", Deroga.after(a, fri, on(thu, 21)))
+        assertEquals("The alarm stays set for 07:00, and switches itself off after it rings.", Deroga.after(a, fri, on(thu, 21)))
     }
 
     @Test fun acrossTheClockChange() {
@@ -94,8 +94,8 @@ class DerogaTest {
         assertEquals("30 min later than usual", Deroga.shift(LocalTime.of(7, 0), LocalTime.of(7, 30)))
         assertEquals("1 h 15 min earlier than usual", Deroga.shift(LocalTime.of(7, 0), LocalTime.of(5, 45)))
         assertEquals("The usual time", Deroga.shift(LocalTime.of(7, 0), LocalTime.of(7, 0)))
-        assertEquals("Tomorrow only. Your usual 07:00 is back on Monday by itself.", Deroga.after(weekdays, fri, on(thu, 21)))
-        assertEquals("Today only. Your usual 07:00 is back tomorrow by itself.", Deroga.after(weekdays, thu, on(thu, 5)))
+        assertEquals("Your usual 07:00 is back on Monday by itself.", Deroga.after(weekdays, fri, on(thu, 21)))
+        assertEquals("Your usual 07:00 is back tomorrow by itself.", Deroga.after(weekdays, thu, on(thu, 5)))
         assertEquals("Monday", Deroga.day(mon, thu))
         assertEquals("Thu 14 Jan", Deroga.day(thu.plusDays(7), thu))
     }

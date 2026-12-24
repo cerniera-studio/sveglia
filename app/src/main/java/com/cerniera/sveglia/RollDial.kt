@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.os.Bundle
@@ -24,6 +25,7 @@ import com.cerniera.kit.withAlpha
 import java.time.LocalTime
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.asin
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -61,7 +63,10 @@ class RollDial(ctx: Context, private val stops: List<LocalTime>, private val usu
     private var haste = 0f
 
     private val body = RectF()
+    private val clip = Path()
     private var metal: Shader? = null
+    private var lid: Shader? = null
+    private var sill: Shader? = null
     private var metalFor = 0 to false
 
     init {
@@ -203,84 +208,115 @@ class RollDial(ctx: Context, private val stops: List<LocalTime>, private val usu
         p.color = if (away) Kit.CHAMPAGNE else Kit.INK
         c.drawText(Deroga.clock(time), cx, context.px(62).toFloat(), p)
 
-        // The drum: turned metal, lit along its length from above and falling into shade at both ends
+        // The drum: turned metal, its light a little left of the needle, falling into shade as it curves away
+        val dark = Kit.dark
         body.set(hair, context.px(84).toFloat(), w - hair, context.px(160).toFloat())
-        val key = width to Kit.dark
-        if (metal == null || metalFor != key) {
-            val edge = blend(Kit.RAISED, if (Kit.dark) 0xFF050807.toInt() else 0xFFB9B0A0.toInt(), 0.85f)
-            val lit = blend(Kit.RAISED, 0xFFFFFFFF.toInt(), if (Kit.dark) 0.09f else 0f)
-            metal = LinearGradient(0f, 0f, w, 0f, intArrayOf(edge, Kit.RAISED, lit, Kit.RAISED, edge), floatArrayOf(0f, 0.24f, 0.5f, 0.76f, 1f), Shader.TileMode.CLAMP)
-            metalFor = key
-        }
+        if (metal == null || metalFor != (width to dark)) { forge(w, dark); metalFor = width to dark }
         val corner = context.px(14).toFloat()
-        p.shader = metal; c.drawRoundRect(body, corner, corner, p); p.shader = null
-        c.save(); c.clipRect(body)
-        // Polished bevels, top and foot
-        p.color = withAlpha(0xFFFFFFFF.toInt(), if (Kit.dark) 0.16f else 0.9f)
-        c.drawRect(body.left + corner, body.top + hair, body.right - corner, body.top + hair * 2, p)
-        p.color = withAlpha(0xFF000000.toInt(), if (Kit.dark) 0.5f else 0.14f)
-        c.drawRect(body.left + corner, body.bottom - hair * 2, body.right - corner, body.bottom - hair, p)
+        c.save()
+        clip.rewind(); clip.addRoundRect(body, corner, corner, Path.Direction.CW); c.clipPath(clip)
+        p.shader = metal; c.drawRect(body, p)
+        // The lathe's fine lines, along the way it turns
+        p.shader = null
+        val pitch = hair * 2f
+        var y = body.top + pitch; var light = true
+        while (y < body.bottom) {
+            p.color = withAlpha(if (light) 0xFFFFFF else 0x000000, if (dark) 0.022f else 0.03f)
+            c.drawRect(body.left, y, body.right, y + hair, p)
+            y += pitch; light = !light
+        }
+        // It sits in the sheet, not on it: the case's shadow above, a softer one at the foot
+        p.shader = lid; c.drawRect(body.left, body.top, body.right, body.top + context.px(12), p)
+        p.shader = sill; c.drawRect(body.left, body.bottom - context.px(10), body.right, body.bottom, p)
+        p.shader = null
 
         // The engraving, wrapped round the cylinder: true to the finger at the needle, closing up at the ends
         val r = body.width() / 2f - context.px(6)
         val per = perMinute()
-        val reach = (r * PI.toFloat() / 2f / per)
+        val quarter = PI.toFloat() / 2f
+        val reach = r * quarter / per
         fun turn(m: Float) = (m - pos) * per / r
         val calm = 1f - haste
-        val foot = body.bottom - context.px(12)
+        val foot = body.bottom - context.px(9)
+        val ink = if (dark) Kit.Fixed.IVORY else 0xFF1D1B19.toInt()
         val first = (((pos - reach) / 5f).toInt() - 1).coerceAtLeast(0); val last = (((pos + reach) / 5f).toInt() + 1).coerceAtMost(288)
-        p.typeface = Kit.sans(context, 500); p.textSize = context.px(13).toFloat()
+        p.typeface = Kit.sans(context, 600); p.textSize = context.px(14).toFloat()
         for (k in first..last) {
             val m = k * 5f
-            val a = turn(m); if (abs(a) >= PI.toFloat() / 2f) continue
+            val a = turn(m); if (abs(a) >= quarter) continue
             val x = cx + r * sin(a); val face = cos(a)
             val hour = k % 12 == 0; val half = k % 6 == 0
             // Time already gone by today can't be chosen, and is cut fainter
-            val open = m >= at.first() && m <= at.last()
-            val ink = face * (if (open) 1f else 0.35f) * (if (hour) 0.95f else if (half) 0.7f * (0.4f + 0.6f * calm) else 0.42f * calm)
-            val tall = context.px(if (hour) 22 else if (half) 16 else 11)
+            val open = if (m >= at.first() && m <= at.last()) 1f else 0.35f
+            val depth = face * open * (if (hour) 0.95f else if (half) 0.75f * (0.4f + 0.6f * calm) else 0.5f * calm)
+            val tall = context.px(if (hour) 20 else if (half) 15 else 10)
             // Each cut has a lit lip on its far side
-            p.color = withAlpha(0xFFFFFFFF.toInt(), (if (Kit.dark) 0.10f else 0.8f) * face * calm)
-            c.drawRect(x + hair * 0.6f, foot - tall, x + hair * 1.4f, foot, p)
-            p.color = withAlpha(Kit.INK, ink)
-            c.drawRect(x - hair * 0.6f, foot - tall, x + hair * 0.6f, foot, p)
+            p.color = withAlpha(0xFFFFFF, (if (dark) 0.16f else 0.75f) * face * calm)
+            c.drawRect(x + hair * 0.6f, foot - tall, x + hair * 1.5f, foot, p)
+            p.color = withAlpha(ink, depth)
+            c.drawRect(x - hair * 0.65f, foot - tall, x + hair * 0.65f, foot, p)
             if (hour && k < 288) {
-                p.color = withAlpha(Kit.INK, face * face * (if (open) 0.8f else 0.3f) * (0.35f + 0.65f * calm))
-                p.textScaleX = (0.4f + 0.6f * face)
-                c.drawText("%02d".format(k / 12), x, foot - tall - context.px(7), p)
+                val n = "%02d".format(k / 12); val base = foot - tall - context.px(7)
+                p.textScaleX = 0.35f + 0.65f * face
+                if (!dark) { p.color = withAlpha(0xFFFFFF, 0.7f * face); c.drawText(n, x, base + hair, p) }
+                p.color = withAlpha(ink, (0.15f + 0.8f * face * face) * open * (0.35f + 0.65f * calm))
+                c.drawText(n, x, base, p)
                 p.textScaleX = 1f
             }
         }
 
         // The usual time's ring, and the thread drawn out from it to the needle
-        val ha = turn(home.toFloat()).coerceIn(-PI.toFloat() / 2f, PI.toFloat() / 2f)
+        val ha = turn(home.toFloat()).coerceIn(-quarter, quarter)
         val hx = cx + r * sin(ha)
-        val ty = body.top + context.px(12)
+        val ty = body.top + context.px(15)
         val far = (abs(home - pos) / 180f).coerceAtMost(1f)
         if (abs(hx - cx) > hair) {
-            p.color = withAlpha(Kit.CHAMPAGNE, 0.95f - 0.25f * far)
-            p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND; p.strokeWidth = context.px(1) * (2.6f - 1.7f * far)
-            c.drawLine(hx, ty, cx, ty, p)
+            p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND; p.strokeWidth = hair * (2.6f - 1.5f * far)
+            p.color = withAlpha(0x000000, if (dark) 0.45f else 0.22f)
+            c.drawLine(hx, ty + hair * 1.6f, cx, ty + hair * 1.6f, p)
+            p.color = Kit.CHAMPAGNE; c.drawLine(hx, ty, cx, ty, p)
             p.style = Paint.Style.FILL
         }
         val seen = cos(ha).coerceAtLeast(0f)
         if (seen > 0.02f) {
-            p.color = withAlpha(Kit.CHAMPAGNE, 0.35f + 0.65f * seen)
-            val half = hair * 1.1f * seen
-            c.drawRect(hx - half, body.top + hair * 2, hx + half, body.bottom - hair * 2, p)
-            c.drawCircle(hx, ty, context.px(4) * (0.5f + 0.5f * seen), p)
-            p.color = Kit.RAISED; c.drawCircle(hx, ty, context.px(4) * 0.45f * seen, p)
+            // Cut above and below, so the hour it falls on stays clear
+            val half = hair * 1.2f * seen; val low = foot - context.px(20)
+            p.color = withAlpha(Kit.CHAMPAGNE, 0.4f + 0.6f * seen)
+            c.drawRect(hx - half, body.top, hx + half, ty, p)
+            c.drawRect(hx - half, low, hx + half, body.bottom, p)
+            val ring = context.px(1) * 4.6f * (0.4f + 0.6f * seen); val wide = ring * (0.35f + 0.65f * seen)
+            c.drawOval(hx - wide, ty - ring, hx + wide, ty + ring, p)
+            p.color = if (dark) 0xFF29332D.toInt() else 0xFFDDD3BF.toInt()
+            c.drawOval(hx - wide * 0.45f, ty - ring * 0.45f, hx + wide * 0.45f, ty + ring * 0.45f, p)
         }
         c.restore()
 
-        // The fixed needle, standing just proud of the drum
-        p.color = if (Kit.dark) Kit.Fixed.IVORY else Kit.INK
-        c.drawRoundRect(cx - hair, body.top - context.px(7), cx + hair, body.bottom - context.px(2), hair, hair, p)
-        c.drawCircle(cx, body.top - context.px(7), context.px(3).toFloat(), p)
+        // The needle, fixed to the case: a pointer above and a hair at the scale, clear of the hour between
+        p.color = ink
+        val u = context.px(1).toFloat()
+        clip.rewind(); clip.moveTo(cx - 6 * u, body.top - 6 * u); clip.lineTo(cx + 6 * u, body.top - 6 * u)
+        clip.lineTo(cx + u, body.top + 9 * u); clip.lineTo(cx - u, body.top + 9 * u); clip.close()
+        c.drawPath(clip, p)
+        c.drawRect(cx - u, foot - 20 * u, cx + u, body.bottom, p)
 
         p.style = Paint.Style.STROKE; p.strokeWidth = if (isFocused) hair * 2 else hair
-        p.color = if (isFocused) Kit.CHAMPAGNE else Kit.HAIRLINE
+        p.color = if (isFocused) Kit.CHAMPAGNE else withAlpha(ink, 0.2f)
         c.drawRoundRect(body, corner, corner, p)
         p.style = Paint.Style.FILL
+    }
+
+    /** The metal for this width and light: a true cylinder's shading, sampled across it. */
+    private fun forge(w: Float, dark: Boolean) {
+        val lit = if (dark) 0xFF4A554D.toInt() else 0xFFFBF6EA.toInt()
+        val mid = if (dark) 0xFF29332D.toInt() else 0xFFDDD3BF.toInt()
+        val shade = if (dark) 0xFF070A08.toInt() else 0xFF8F836D.toInt()
+        val n = 24
+        val colours = IntArray(n + 1) { i ->
+            val l = cos(asin(i * 2f / n - 1f) + 0.28f).coerceAtLeast(0f)
+            if (l > 0.8f) blend(mid, lit, (l - 0.8f) / 0.2f) else blend(shade, mid, l / 0.8f)
+        }
+        metal = LinearGradient(body.left, 0f, body.right, 0f, colours, null, Shader.TileMode.CLAMP)
+        lid = LinearGradient(0f, body.top, 0f, body.top + context.px(12), withAlpha(0x000000, if (dark) 0.55f else 0.26f), 0, Shader.TileMode.CLAMP)
+        sill = LinearGradient(0f, body.bottom - context.px(10), 0f, body.bottom, 0, withAlpha(0x000000, if (dark) 0.4f else 0.16f), Shader.TileMode.CLAMP)
     }
 }

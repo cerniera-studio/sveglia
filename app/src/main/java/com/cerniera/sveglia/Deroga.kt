@@ -47,10 +47,9 @@ data class Deroga(val date: LocalDate, val at: LocalTime?) {
         /** What happens after the day: the promise that the alarm itself hasn't changed. */
         fun after(a: Alarm, date: LocalDate, now: ZonedDateTime): String {
             val t = clock(a.time)
-            if (a.days.isEmpty()) return "This once only. The alarm stays set for $t, and switches itself off after it rings."
+            if (a.days.isEmpty()) return "The alarm stays set for $t, and switches itself off after it rings."
             val back = a.copy(enabled = true, deroga = null).next(date.plusDays(1).atStartOfDay(now.zone).minusSeconds(1)) ?: return ""
-            val only = day(date, now.toLocalDate()).replaceFirstChar { it.uppercase() }
-            return "$only only. Your usual $t is back ${onDay(back.toLocalDate(), now.toLocalDate())} by itself."
+            return "Your usual $t is back ${onDay(back.toLocalDate(), now.toLocalDate())} by itself."
         }
     }
 }

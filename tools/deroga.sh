@@ -9,7 +9,9 @@ say() { echo "$1" | tee -a shapes.txt; }
 size() { adb exec-out screencap -p | python3 -c "import sys,struct;b=sys.stdin.buffer.read(24);print(*struct.unpack('>II',b[16:24]))"; }
 sheet() {
   adb shell run-as $PKG rm -f files/deroga-layout.json
-  adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity --es open deroga >/dev/null; sleep 5
+  adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity --es open deroga >/dev/null
+  # The record is written once the sheet has risen, which a slow emulator can take a while over
+  for try in $(seq 1 15); do sleep 1; adb shell run-as $PKG ls files/deroga-layout.json 2>/dev/null | grep -q layout && break; done; sleep 1
 }
 part() { adb shell run-as $PKG cat files/deroga-layout.json 2>/dev/null | python3 -c "import sys,json;print(*json.load(sys.stdin)['parts']['$1'])" 2>/dev/null; }
 roll() {  # dx in tenths of the drum's width, along the drum itself
@@ -39,6 +41,9 @@ for k in ("drum", "skip"):
     if l < 0 or t < 0 or r > vw or b > vh - ib: bad.append(f"{k} at {[l, t, r, b]} leaves the view {vw}x{vh}, bar {ib}")
 print(("::error::" if bad else "::notice::") + f"Deroga, {n}: " + ("; ".join(bad) or "the drum and Not at all in view"))
 PY
+  # The other light, changed with the sheet open: it is drawn again as it was
+  adb shell "cmd uimode night yes"; sleep 5; adb exec-out screencap -p > "shot-shape-$2-deroga-dark.png"
+  adb shell "cmd uimode night no"; sleep 2
   adb shell am force-stop $PKG
   exit 0
 fi
