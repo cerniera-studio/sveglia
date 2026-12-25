@@ -39,8 +39,8 @@ class BedsideTray(ctx: Context, private val changed: () -> Unit, private val mov
         private set
     private var crease: Rect? = null
     private var held = false
-    private var left: LinearLayout? = null
-    private var right: LinearLayout? = null
+    private var night: LinearLayout? = null
+    private var clockwork: LinearLayout? = null
     private val named = linkedMapOf<String, View?>()
     private val pane = object : LinearLayout(ctx) {
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -52,7 +52,7 @@ class BedsideTray(ctx: Context, private val changed: () -> Unit, private val mov
             c.drawRect(0f, 0f, w, h, p)
             p.shader = LinearGradient(0f, 0f, w, 0f, intArrayOf(withAlpha(Kit.Fixed.CHAMPAGNE, 0f), withAlpha(Kit.Fixed.CHAMPAGNE, 0.55f), withAlpha(Kit.Fixed.CHAMPAGNE, 0f)), null, Shader.TileMode.CLAMP)
             c.drawRect(0f, 0f, w, hair, p)
-            val x = (left?.parent as? View)?.right?.toFloat() ?: return
+            val x = (night?.parent as? View)?.right?.toFloat() ?: return
             p.shader = LinearGradient(0f, 0f, 0f, h, intArrayOf(withAlpha(Kit.Fixed.IVORY, 0f), withAlpha(Kit.Fixed.IVORY, 0.16f), withAlpha(Kit.Fixed.IVORY, 0f)), null, Shader.TileMode.CLAMP)
             c.drawRect(x, 0f, x + hair, h, p); p.shader = null
         }
@@ -98,7 +98,7 @@ class BedsideTray(ctx: Context, private val changed: () -> Unit, private val mov
         if (!up && visibility == View.GONE) return
         up = false
         pane.animate().cancel()
-        val gone = Runnable { if (!up) { visibility = View.GONE; pane.removeAllViews(); left = null; right = null; counting = null; named.clear() } }
+        val gone = Runnable { if (!up) { visibility = View.GONE; pane.removeAllViews(); night = null; clockwork = null; counting = null; named.clear() } }
         if (now) gone.run()
         else pane.animate().alpha(0f).translationY(-px(14).toFloat()).setDuration(Kit.GLIDE).setInterpolator(Kit.ease).withEndAction(gone).start()
         moved()
@@ -134,8 +134,8 @@ class BedsideTray(ctx: Context, private val changed: () -> Unit, private val mov
             pane.addView(s, LinearLayout.LayoutParams(0, -1, weight))
             return col
         }
-        left = half(1.35f, 28, 32)
-        right = half(1f, 32, 28).also { it.setPadding(px(28), px(20), px(32), px(20)) }
+        night = half(1.35f, 28, 32)
+        clockwork = half(1f, 32, 28).also { it.setPadding(px(28), px(20), px(32), px(20)) }
         alarm(); timer()
     }
 
@@ -148,7 +148,7 @@ class BedsideTray(ctx: Context, private val changed: () -> Unit, private val mov
 
     /** The next alarm, for its one day. */
     private fun alarm() {
-        val col = left ?: return
+        val col = night ?: return
         col.removeAllViews()
         listOf("drum", "set", "skip", "back").forEach { named.remove(it) }
         val now = Alarm.now()
@@ -204,7 +204,7 @@ class BedsideTray(ctx: Context, private val changed: () -> Unit, private val mov
 
     /** A timer: common lengths at a touch, or the one that is running. */
     private fun timer() {
-        val col = right ?: return
+        val col = clockwork ?: return
         col.removeAllViews(); counting = null
         named.keys.filter { it.startsWith("timer") || it == "done" }.forEach { named.remove(it) }
         val now = System.currentTimeMillis()
