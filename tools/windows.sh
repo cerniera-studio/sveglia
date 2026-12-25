@@ -103,15 +103,17 @@ fi
 adb shell am force-stop $PKG; sleep 2
 
 # ---- 3. Continuity across a turn (full screen)
-has_text() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml | grep -qF "text=\"$1\""; }
+# Read afresh each time: straight after the restart the emulator can fail to read the screen for a
+# minute, and the file left from an earlier test then sent the tap to where another layout had the button
+dump() { for t in $(seq 1 12); do adb shell rm -f /sdcard/ui.xml; adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml 2>/dev/null | grep -q hierarchy && return 0; sleep 2; done; return 1; }
+has_text() { dump && adb shell cat /sdcard/ui.xml | grep -qF "text=\"$1\""; }
 tap_text() {
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+  dump || return 1
   local b=$(adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep -F "text=\"$1\"" | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' ')
   set -- $b; [ -n "$4" ] && adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 ))
 }
 adb shell am start -W --windowingMode 1 -n $PKG/.MainActivity >/dev/null; sleep 4
-# The page draws itself again as the weather and last night arrive, so the button is looked for more than once
-for try in 1 2 3 4; do tap_text "Add an alarm"; sleep 3; has_text "Save" && break; done
+tap_text "Add an alarm"; sleep 3
 if has_text "Save"; then
   shot sheet-upright
   adb shell settings put system user_rotation 1; sleep 4; shot sheet-turned
