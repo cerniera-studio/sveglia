@@ -124,7 +124,7 @@ object Diurno {
 
     // ---- Settings -----------------------------------------------------------------------------
 
-    private fun prefs(c: Context) = c.getSharedPreferences("sveglia", Context.MODE_PRIVATE)
+    private fun prefs(c: Context) = Kept.prefs(c, "sveglia")
     fun enabled(c: Context) = prefs(c).getBoolean("diurno", true)
     fun setEnabled(c: Context, on: Boolean) = prefs(c).edit().putBoolean("diurno", on).apply()
 

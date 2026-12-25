@@ -29,10 +29,10 @@ object Daylight {
     /** How high the risen sun climbs on the wake screen: it is at the top of its climb from this altitude up. */
     const val CLIMB = 25.0
 
-    private fun prefs(c: Context) = c.getSharedPreferences("sky", Context.MODE_PRIVATE)
+    private fun prefs(c: Context) = Kept.sealed(c, "sky")
 
     fun load(c: Context) {
-        val p = prefs(c)
+        val p = runCatching { prefs(c) }.getOrNull() ?: return
         val name = p.getString("name", null) ?: return
         place = Heavens.Place(name, p.getFloat("lat", 0f).toDouble(), p.getFloat("lon", 0f).toDouble())
         placeAt = p.getLong("at", 0L)

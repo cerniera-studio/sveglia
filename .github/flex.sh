@@ -24,9 +24,9 @@ seed() {  # one alarm at 07:00 every day; "none" for no alarm
   adb shell am force-stop $PKG </dev/null; adb shell run-as $PKG mkdir -p shared_prefs </dev/null
   local a='[{&quot;id&quot;:1,&quot;h&quot;:7,&quot;m&quot;:0,&quot;days&quot;:[1,2,3,4,5,6,7],&quot;label&quot;:&quot;&quot;,&quot;dawn&quot;:20,&quot;on&quot;:true}]'; [ "$1" = none ] && a='[]'
   printf '%s' "<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map><string name=\"alarms\">$a</string></map>" | adb exec-in run-as $PKG sh -c "cat > shared_prefs/sveglia.xml"
-  adb shell run-as $PKG rm -f shared_prefs/cronografo.xml </dev/null
+  adb shell run-as $PKG rm -f shared_prefs/cronografo.xml /data/user_de/0/$PKG/shared_prefs/cronografo.xml </dev/null
 }
-stored() { adb shell run-as $PKG cat shared_prefs/sveglia.xml </dev/null | tr -d '\r' | sed 's/&quot;/"/g'; }
+stored() { adb shell run-as $PKG cat /data/user_de/0/$PKG/shared_prefs/sveglia.xml </dev/null | tr -d '\r' | sed 's/&quot;/"/g'; }
 lay() { timeout 15 adb shell run-as $PKG cat files/flex-layout.json 2>/dev/null </dev/null; }
 get() { lay | python3 -c "import sys,json;d=json.load(sys.stdin);v=d$1;print(*v) if isinstance(v,list) else print(v)" 2>/dev/null; }
 becomes() { for i in $(seq 1 ${3:-14}); do [ "$(get "['screen']")/$(get "['flex']")" = "$1/$2" ] && return 0; sleep 0.5; done; return 1; }
@@ -101,7 +101,7 @@ touch_low; has "low skip"; press "low skip"; sleep 1.5; shot bedside-skipped
 stored | grep -q '"m":-1' && note "held, it lets the day off" || fail "holding Not at all did nothing"
 # A timer from the bedside
 sleep 9; touch_low; has "low timer 10"; tap "low timer 10"; sleep 2; shot bedside-timer
-adb shell run-as $PKG cat shared_prefs/cronografo.xml </dev/null | grep -q '600000' && note "a touch starts a ten minute timer" || fail "the timer didn't start"
+adb shell run-as $PKG cat /data/user_de/0/$PKG/shared_prefs/cronografo.xml </dev/null | grep -q '600000' && note "a touch starts a ten minute timer" || fail "the timer didn't start"
 check "bedside timer" "low timer more" "low timer end" "low done"
 hinge 180; becomes bedside False && note "flat again: the bedside clock is as it was" || fail "flat again but still in flex mode"
 sleep 1; shot bedside-flat-again

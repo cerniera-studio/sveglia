@@ -7,8 +7,6 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.media.AudioAttributes
-import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Handler
 import android.os.IBinder
@@ -26,7 +24,8 @@ import com.cerniera.kit.Hinge
  */
 class TimerRing : Service(), Hinge.Listener {
     private val h = Handler(Looper.getMainLooper())
-    private var player: MediaPlayer? = null
+    private val voice by lazy { Voice(this, "Timer sound") }
+    private val tired = Runnable { silence() }
     private var vibrator: Vibrator? = null
     private var hinge: Hinge? = null
 
@@ -78,27 +77,22 @@ class TimerRing : Service(), Hinge.Listener {
 
     private fun ring() {
         Chrono.changed()
-        if (player == null) {
-            val u = Uri.parse(Sounds.uri(this, "campanile"))
-            player = runCatching {
-                MediaPlayer().apply {
-                    setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
-                    setDataSource(this@TimerRing, u); isLooping = true; setVolume(0.25f, 0.25f); prepare(); start()
-                }
-            }.onFailure { Crash.save(this, "Sveglia", "Timer sound", it) }.getOrNull()
+        // Each timer that runs out has its own two minutes, even while another still rings
+        h.removeCallbacks(tired); h.postDelayed(tired, 2 * 60_000L)
+        if (!voice.sounding) {
+            voice.play(listOf(Uri.parse(Sounds.uri(this, "campanile")), Uri.parse(Sounds.default(this))), 0.25f)
             val start = System.currentTimeMillis()
             h.post(object : Runnable {
                 override fun run() {
-                    val p = player ?: return
+                    if (!voice.sounding) return
                     val t = ((System.currentTimeMillis() - start) / 8_000f).coerceIn(0f, 1f)
-                    runCatching { p.setVolume(0.25f + 0.75f * t, 0.25f + 0.75f * t) }
+                    voice.volume(0.25f + 0.75f * t)
                     if (t < 1f) h.postDelayed(this, 250)
                 }
             })
             vibrator = getSystemService(Vibrator::class.java)
             runCatching { vibrator?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 250, 250, 250, 1200), 0)) }
-            left = LeftHalf(); hinge = Hinge(this, this).also { it.start() }
-            h.postDelayed({ silence() }, 2 * 60_000L)
+            hinge?.stop(); left = LeftHalf(); hinge = Hinge(this, this).also { it.start() }
         }
     }
 
@@ -111,7 +105,7 @@ class TimerRing : Service(), Hinge.Listener {
     /** After two minutes the sound ends; the timer stays at 0:00 until dismissed. */
     private fun silence() {
         h.removeCallbacksAndMessages(null)
-        runCatching { player?.stop(); player?.release() }; player = null
+        voice.stop()
         runCatching { vibrator?.cancel() }
         hinge?.stop(); hinge = null
         stopForeground(STOP_FOREGROUND_DETACH)
@@ -129,7 +123,7 @@ class TimerRing : Service(), Hinge.Listener {
 
     override fun onDestroy() {
         h.removeCallbacksAndMessages(null)
-        runCatching { player?.release() }
+        voice.stop()
         runCatching { vibrator?.cancel() }
         hinge?.stop()
         super.onDestroy()

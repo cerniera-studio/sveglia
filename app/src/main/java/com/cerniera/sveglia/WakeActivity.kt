@@ -131,6 +131,8 @@ class WakeActivity : Activity(), Hinge.Listener {
 
     override fun onPause() {
         Live.unlisten(onLive); Live.watched = false
+        // Left while it still rings: the notification comes forward again, so Stop is never far away
+        if (ringing()) RingService.send(this, RingService.SEEN)
         hinge.stop()
         h.removeCallbacks(tick)
         super.onPause()

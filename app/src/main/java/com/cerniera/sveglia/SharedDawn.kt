@@ -15,7 +15,7 @@ object SharedDawn {
     private const val SOLCO = "com.fergusonconsultancy.solco"
     private const val ACTION = "com.cerniera.action.DAWN"
 
-    private fun prefs(c: Context) = c.getSharedPreferences("sveglia", Context.MODE_PRIVATE)
+    private fun prefs(c: Context) = Kept.prefs(c, "sveglia")
     fun wanted(c: Context) = prefs(c).getBoolean("solco_dawn", true)
     fun setWanted(c: Context, on: Boolean) = prefs(c).edit().putBoolean("solco_dawn", on).apply()
 
@@ -25,7 +25,8 @@ object SharedDawn {
         w.packageName == SOLCO && w.serviceName.endsWith(".SolcoWallpaperService")
     }.getOrDefault(false)
 
-    fun active(c: Context) = wanted(c) && solcoIsWallpaper(c)
+    /** Before the first unlock Solco isn't running yet, so Sveglia draws its own sky. */
+    fun active(c: Context) = Kept.unlocked(c) && wanted(c) && solcoIsWallpaper(c)
 
     /** The dawn's progress for Solco, 0 to 1; -1 ends it. */
     fun send(c: Context, p: Float) {

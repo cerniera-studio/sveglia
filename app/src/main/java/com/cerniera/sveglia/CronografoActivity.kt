@@ -59,12 +59,14 @@ class CronografoActivity : Activity() {
     private var posture: Posture? = null
     private val crease get() = posture?.crease
     private var gathering = false
+    /** A report from the last run is on screen, and nothing is drawn over it. */
+    private var reporting = false
     private var lengthChosen = 0L
     private val redraw: () -> Unit = { if (sheet == null) render() }
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
-        if (Crash.show(this, "Sveglia")) return
+        if (Crash.show(this, "Sveglia")) { reporting = true; return }
         Kit.follow(this)
         setShowWhenLocked(true)
         Flex.forTests(this)
@@ -205,9 +207,13 @@ class CronografoActivity : Activity() {
     // ---- Pages ------------------------------------------------------------------------------------
 
     private var drawnWide = false
+    private var drawnFace: Face? = null
     private fun wide(c: Configuration) = c.screenWidthDp > c.screenHeightDp || c.smallestScreenWidthDp >= 600
 
     private fun render() {
+        if (reporting) return
+        val at = findViewById<View>(com.cerniera.kit.R.id.kit_screen)?.scrollY ?: 0
+        val was = drawnFace; drawnFace = face
         window.statusBarColor = Kit.GROUND; window.navigationBarColor = Kit.GROUND; Legible.bars(this, Kit.dark)
         pushers.clear(); listLines.clear(); sideLines.clear(); bench = null; keys = null
         val now = System.currentTimeMillis()
@@ -221,6 +227,7 @@ class CronografoActivity : Activity() {
         // Half-folded, the page is laid against the glass itself, so the crease falls where it really is
         window.setDecorFitsSystemWindows(crease == null)
         setContentView(if (crease != null) root else insetFrame(root))
+        if (was == face) keepPlace(at)
         record(root)
         dial?.removeCallbacks(tick); dial?.post(tick)
     }
@@ -279,7 +286,7 @@ class CronografoActivity : Activity() {
             top = Pusher(this, when { first == null -> "Start"; first.ringing -> "Stop"; first.running -> "Pause"; else -> "Start" }) {
                 val f = first
                 when {
-                    f == null -> { Chrono.begin(this, lengthChosen.coerceAtLeast(1000)); }
+                    f == null -> if (lengthChosen >= 1000) Chrono.begin(this, lengthChosen)
                     f.ringing -> TimerRing.send(this, TimerRing.STOP)
                     f.running -> Chrono.put(this, Chrono.pause(f, System.currentTimeMillis()))
                     else -> Chrono.put(this, Chrono.start(f, System.currentTimeMillis()))
@@ -502,11 +509,19 @@ class CronografoActivity : Activity() {
     private fun timerSheet(t: Chrono.Timer) {
         holding = t.id
         sheet = Sheet.show(this, t.label.ifBlank { Chrono.words(t.length) }, onClose = { sheet = null; holding = null; render() }) { sh ->
-            val n = System.currentTimeMillis()
-            sh.body.addView(primary("+1 min") { Chrono.put(this, Chrono.addMinute(t, n)); sh.dismiss() })
-            sh.body.addView(primary("Reset to ${Chrono.words(t.length)}", filled = false) { Chrono.put(this, Chrono.reset(t)); sh.dismiss() },
+            // As it stands when it is touched, not as it stood when the sheet opened: it may have rung since
+            fun live() = Chrono.timers(this).firstOrNull { it.id == t.id }
+            sh.body.addView(primary("+1 min") {
+                live()?.let { if (it.ringing) TimerRing.send(this, TimerRing.MORE) else Chrono.put(this, Chrono.addMinute(it, System.currentTimeMillis())) }; sh.dismiss()
+            })
+            sh.body.addView(primary("Reset to ${Chrono.words(t.length)}", filled = false) {
+                live()?.let { if (it.ringing) TimerRing.send(this, TimerRing.STOP) else Chrono.put(this, Chrono.reset(it)) }; sh.dismiss()
+            },
                 LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(10) })
-            sh.body.addView(primary("Remove", filled = false) { Chrono.remove(this, t.id); sh.dismiss() },
+            sh.body.addView(primary("Remove", filled = false) {
+                if (live()?.ringing == true) TimerRing.send(this, TimerRing.STOP)
+                Chrono.remove(this, t.id); sh.dismiss()
+            },
                 LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(10); bottomMargin = px(16) })
         }
     }

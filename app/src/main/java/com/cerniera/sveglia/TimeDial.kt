@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
 import com.cerniera.kit.HoldsDrag
 import com.cerniera.kit.Kit
 import com.cerniera.kit.px
@@ -59,7 +60,7 @@ class TimeDial(ctx: Context, hour: Int, minute: Int, private val changed: (Int, 
                 lastY = e.y; lastT = e.eventTime; velocity = 0f
                 parent.requestDisallowInterceptTouchEvent(true)
             }
-            MotionEvent.ACTION_MOVE -> {
+            MotionEvent.ACTION_MOVE -> if (active >= 0) {
                 val d = drums[active]
                 val before = d.value()
                 val dy = e.y - lastY
@@ -70,7 +71,11 @@ class TimeDial(ctx: Context, hour: Int, minute: Int, private val changed: (Int, 
                 if (d.value() != before) passed()
                 invalidate()
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> settle(active)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                // Held still before letting go: no flick, so it stays on the number being looked at
+                if (e.eventTime - lastT > 80) velocity = 0f
+                settle(active)
+            }
         }
         return true
     }
@@ -104,6 +109,18 @@ class TimeDial(ctx: Context, hour: Int, minute: Int, private val changed: (Int, 
     private fun ValueAnimator.doOnEnd(f: () -> Unit) = addListener(object : android.animation.AnimatorListenerAdapter() {
         override fun onAnimationEnd(a: android.animation.Animator) = f()
     })
+
+    // ---- Without a finger on the glass: TalkBack's actions and the arrow keys --------------------
+
+    private fun turn(i: Int, by: Int) {
+        roll?.cancel()
+        drums[i].pos = Math.floorMod(drums[i].value() + by, drums[i].n).toFloat()
+        passed(); invalidate()
+    }
+
+    override fun onInitializeAccessibilityNodeInfo(n: AccessibilityNodeInfo) { super.onInitializeAccessibilityNodeInfo(n); Turning.offer(n, listOf("Hour", "Minute")) }
+    override fun performAccessibilityAction(action: Int, args: android.os.Bundle?) =
+        Turning.asked(action)?.let { (i, by) -> turn(i, by); true } ?: super.performAccessibilityAction(action, args)
 
     private fun updateDescription() { contentDescription = "Alarm time %02d:%02d".format(hour, minute) }
 

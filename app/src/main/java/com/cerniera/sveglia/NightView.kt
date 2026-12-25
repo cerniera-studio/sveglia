@@ -197,7 +197,7 @@ class NightView(ctx: Context) : View(ctx) {
 
     /** When this night's count began: when the clock was first shown for this alarm. */
     private fun countStart(ring: Long, now: Long): Long {
-        val prefs = context.getSharedPreferences("night", Context.MODE_PRIVATE)
+        val prefs = Kept.prefs(context, "night")
         val key = "start_$ring"
         val s = prefs.getLong(key, 0L)
         if (s in 1 until ring) return s
@@ -298,7 +298,7 @@ class NightView(ctx: Context) : View(ctx) {
 object Night {
     enum class Style { QUIET, SKY, TIDE }
 
-    private fun prefs(c: Context) = c.getSharedPreferences("sveglia", Context.MODE_PRIVATE)
+    private fun prefs(c: Context) = Kept.prefs(c, "sveglia")
     fun style(c: Context) = runCatching { Style.valueOf(prefs(c).getString("night_style", "QUIET")!!) }.getOrDefault(Style.QUIET)
     fun setStyle(c: Context, s: Style) = prefs(c).edit().putString("night_style", s.name).apply()
     fun countdown(c: Context) = prefs(c).getBoolean("night_countdown", true)

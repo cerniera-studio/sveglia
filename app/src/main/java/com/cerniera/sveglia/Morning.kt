@@ -26,7 +26,7 @@ object Morning {
     class Event(val title: String, val start: ZonedDateTime, val where: String? = null)
 
     private val HHMM = DateTimeFormatter.ofPattern("HH:mm")
-    private fun prefs(c: Context) = c.getSharedPreferences("morning", Context.MODE_PRIVATE)
+    private fun prefs(c: Context) = Kept.sealed(c, "morning")
 
     fun calendarAllowed(c: Context) = c.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
     fun showEvent(c: Context) = prefs(c).getBoolean("event", true)
@@ -114,6 +114,8 @@ object Morning {
         val e = firstEvent(c, dayStart, tomorrow.atTime(12, 0).atZone(now.zone)) ?: return null
         val wakeAt = e.start.minusMinutes(90).let { it.withMinute(it.minute - it.minute % 5).withSecond(0).withNano(0) }
         if (wakeAt.isBefore(dayStart) || !wakeAt.isAfter(now)) return null
+        // Set before that hour today, a one-off would ring today and not tomorrow: wait until it has gone by
+        if (!now.toLocalTime().isAfter(wakeAt.toLocalTime())) return null
         // Tomorrow's alarm was let off on purpose (Deroga): don't offer another
         if (Alarms.all(c).any { it.enabled && it.deroga?.date == tomorrow && it.deroga.at == null }) return null
         val covered = Alarms.all(c).any { a ->

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="drum_one_on" type="id" />
+    <item name="drum_one_back" type="id" />
+    <item name="drum_two_on" type="id" />
+    <item name="drum_two_back" type="id" />
+    <item name="drum_three_on" type="id" />
+    <item name="drum_three_back" type="id" />
+</resources>

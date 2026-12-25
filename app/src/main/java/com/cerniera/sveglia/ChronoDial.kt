@@ -264,6 +264,16 @@ class LengthDial(ctx: Context, ms: Long, private val changed: (Long) -> Unit) : 
 
     override fun onDetachedFromWindow() { roll?.cancel(); super.onDetachedFromWindow() }
 
+    private fun turn(i: Int, by: Int) {
+        roll?.cancel()
+        pos[i] = Math.floorMod(value(i) + by, sizes[i]).toFloat()
+        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); describe(); changed(length); invalidate()
+    }
+
+    override fun onInitializeAccessibilityNodeInfo(n: android.view.accessibility.AccessibilityNodeInfo) { super.onInitializeAccessibilityNodeInfo(n); Turning.offer(n, listOf("Hours", "Minutes", "Seconds")) }
+    override fun performAccessibilityAction(action: Int, args: android.os.Bundle?) =
+        Turning.asked(action)?.let { (i, by) -> turn(i, by); true } ?: super.performAccessibilityAction(action, args)
+
     private fun describe() { contentDescription = "Timer length " + Chrono.words(length) }
 
     override fun onDraw(c: Canvas) {

@@ -96,7 +96,7 @@ object Sleep {
 
     // ---- On the phone ---------------------------------------------------------------------
 
-    private fun prefs(c: Context) = c.getSharedPreferences("morning", Context.MODE_PRIVATE)
+    private fun prefs(c: Context) = Kept.sealed(c, "morning")
     fun wanted(c: Context) = prefs(c).getBoolean("sleep", true)
     fun setWanted(c: Context, on: Boolean) = prefs(c).edit().putBoolean("sleep", on).apply()
 
