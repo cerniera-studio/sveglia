@@ -71,14 +71,6 @@ blind() {
   set -- "$1" $(adb shell wm size | tail -1 | grep -o '[0-9]*x[0-9]*' | tr x ' '); local w=$3 h=$2   # turned: the sides swap
   adb shell input tap $((w/2)) $((h - 200)) </dev/null; sleep 1.5; awake
 }
-# ONCE: the build before this one, to see the fault itself
-curl -sL -o /tmp/old.apk https://github.com/cerniera-studio/sveglia/releases/download/build-96/Sveglia.apk; adb uninstall $PKG >/dev/null; adb install /tmp/old.apk
-adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS; adb shell appops set $PKG SYSTEM_ALERT_WINDOW allow
-adb shell settings put system user_rotation 1; sleep 3; seed
-blind "build 96" && note "build 96: the blind touch did nothing" || note "build 96: one blind touch skipped the alarm (the fault)"
-adb uninstall $PKG >/dev/null; adb install -r "$(ls app/build/outputs/apk/debug/*.apk | head -1)"
-adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS; adb shell appops set $PKG USE_FULL_SCREEN_INTENT allow; adb shell appops set $PKG SYSTEM_ALERT_WINDOW allow
-# END ONCE
 
 # ==== a real hinge, the crease across ====
 hinge 180; adb shell settings put system user_rotation 1; sleep 3
@@ -178,6 +170,12 @@ M=$(mid "low stop"); set -- $M; adb shell input swipe $1 $2 $1 $2 3000 & sleep 0
 for c in "empty timer" "running timer" "running stopwatch"; do set -- $c
   chrono --es flex half --es demo $1 --es face $2; becomes cronografo True; sleep 1.5; shot fold-chrono-$1-$2; check "the Fold: Cronografo, $1 $2" "high dial" "low top" "low bottom" "low bench"; done
 adb shell cmd uimode night yes; sleep 2; chrono --es flex half --es demo running --es face timer; becomes cronografo True; sleep 1.5; shot fold-chrono-dark; adb shell cmd uimode night no
+# Large text, as a reader may have set it: nothing cut off, and the keys still where they were
+adb shell settings put system font_scale 1.3; sleep 3
+seed; main --es flex half --es open bedside --es night QUIET; becomes bedside True; touch_low; has "low drum"; sleep 0.3; shot large-bedside-tray; check "large text: bedside tray" "low drum" "low set" "low skip" "low done"
+chrono --es flex half --es demo running --es face timer; becomes cronografo True; sleep 1.5; shot large-chrono; check "large text: Cronografo" "high dial" "low top" "low bottom" "low bench"
+seed; main --es flex half --es open ring; becomes ringing True 30; sleep 0.6; shot large-ringing; check "large text: ringing" "low snooze" "low stop"
+adb shell settings put system font_scale 1.0; sleep 2
 # The cover, turned, has no room for two halves: it stays as it is
 adb shell wm density 320; adb shell wm size 823x1920; sleep 3; seed; main --es flex half --es open bedside; sleep 4; shot cover-turned
 [ "$(get "['flex']")" = True ] && fail "the turned cover went into flex mode" || note "the turned cover stays as it is"

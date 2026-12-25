@@ -47,6 +47,7 @@ object Legible {
     /** The status bar's own clock and icons, dark on a light page and light on a dark one. */
     fun bars(a: Activity, darkPage: Boolean) {
         val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        a.window.decorView   // makes the window's own view, without which it has no bars to speak to
         a.window.insetsController?.setSystemBarsAppearance(if (darkPage) 0 else light, light)
     }
 }
