@@ -46,3 +46,9 @@ Turn the main screen so the crease runs across, and stand the phone half open.
 - [ ] During the dawn, one touch low on the screen only brings up "I'm awake: skip the alarm"
 - [ ] At night, the bedside clock is readable without being bright (Soft and Clear; Whisper is left as faint as before)
 - [ ] The main page keeps Cerniera's lettering after folding, turning and changing light or dark
+
+## Relying on the alarm (25 Dec 2026)
+
+- [ ] Restart the phone, leave it locked, and let an alarm come due: it rings without being unlocked
+- [ ] An alarm with music playing: the music pauses, and comes back when the alarm is stopped
+- [ ] After updating, every alarm is still there, with its days, sound and dawn
