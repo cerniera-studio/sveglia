@@ -1,0 +1,22 @@
+::notice::an earlier build's alarms are carried across
+::notice::faces: 65 of 65 words were given the phone's font, 0 kept it
+::notice::a failure's report is shown
+::notice::the page is where it was left (text="Rain and temperature" "[38,365][222,388]" text="Beside the event at the ring, and on Mattina, from one forecast: for Leeds, until Cielo has one to share" "[38,391][222,482]" text="Mattina" "[38,511][222,534]" text="Once you stop the alarm, the morning stays under the time for a few minutes: last night's sleep, your first event, the sky, the light, and one line for the day. A tap closes it" "[38,537][222,640]" )
+::notice::a sound that has gone: Sveglia's own is heard
+::notice::closed while ringing: it rings again after 97 seconds
+::notice::and Stop still stops it
+::notice::nothing more is owed
+::notice::two at once: the one-off is spent, the daily one stays
+::notice::the next alarm rings a minute after the one before was snoozed
+::notice::stopping it leaves the first one's snooze
+::notice::a second alarm takes over from one left ringing
+::notice::a real alarm outlasts the preview it interrupts
+    State: RUNNING_LOCKED
+  Started users state: [0=RUNNING_LOCKED]
+::notice::due while it restarted: it rings as soon as the phone is up, still locked
+::notice::and says nothing of the weather it can't know
+::notice::and the one-off is spent
+::notice::a timer set before the restart rings on time, still locked
+::notice::the next alarm rings on time, still locked
+::notice::and can be snoozed
+::notice::unlocked: the alarms are as they were left
