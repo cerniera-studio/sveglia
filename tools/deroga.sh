@@ -25,7 +25,7 @@ import sys,re
 t=sys.stdin.read(); i=t.find('Next alarm clock information')
 m=re.search(r'triggerTime.*?(\d{4}-\d\d-\d\d[ T]\d\d:\d\d)', t[i:i+600]) or re.search(r'user:\d+ pendingSend:\w+ time:(\d+)', t[i:i+600])
 print(m.group(1) if m else re.sub(r'\s+',' ',t[i:i+300]))"; }
-stored() { adb shell run-as $PKG cat shared_prefs/sveglia.xml | tr -d '\r' | sed 's/&quot;/"/g' | grep -o '"deroga":{[^}]*}'; }
+stored() { adb shell run-as $PKG cat /data/user_de/0/$PKG/shared_prefs/sveglia.xml | tr -d '\r' | sed 's/&quot;/"/g' | grep -o '"deroga":{[^}]*}'; }
 
 if [ "$1" = shape ]; then
   sheet; adb exec-out screencap -p > "shot-shape-$2-deroga.png"

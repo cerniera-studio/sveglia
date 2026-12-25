@@ -3,21 +3,24 @@ package com.cerniera.sveglia
 import android.app.Activity
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
 import android.os.Bundle
 import android.provider.AlarmClock
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.view.ViewTreeObserver
 import android.view.WindowInsets
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
 import android.widget.Toast
 import com.cerniera.kit.Card
 import com.cerniera.kit.Chips
 import com.cerniera.kit.Crash
-import com.cerniera.kit.Hinge
 import com.cerniera.kit.Kit
 import com.cerniera.kit.Row
 import com.cerniera.kit.SECONDARY
@@ -25,6 +28,7 @@ import com.cerniera.kit.Screen
 import com.cerniera.kit.Segmented
 import com.cerniera.kit.Sheet
 import com.cerniera.kit.endValue
+import com.cerniera.kit.eyebrow
 import com.cerniera.kit.field
 import com.cerniera.kit.primary
 import com.cerniera.kit.px
@@ -36,12 +40,12 @@ import com.cerniera.kit.text
  * Every shape: upright on the cover, one column with the dial at the top and the pushers in the
  * right-hand edge at 2 and 4 o'clock; anywhere wider (the cover turned, the main screen either way),
  * the dial in one pane and the laps or timers in the other. Half-folded on a worktop (the hinge
- * between 60° and 150°, the crease across), the dial stands on the upper half and two large pushers
- * lie below the crease, readable across a kitchen.
+ * half open, the crease across; see [Flex]), the dial stands on the upper half, readable across a kitchen, and the
+ * pushers, the lengths, the timers and the laps lie below the crease.
  *
  * Other apps and assistants can hand a timer over with android.intent.action.SET_TIMER.
  */
-class CronografoActivity : Activity(), Hinge.Listener {
+class CronografoActivity : Activity() {
     private enum class Face { STOPWATCH, TIMER }
     private var face = Face.TIMER
     private var sheet: Sheet? = null
@@ -51,16 +55,22 @@ class CronografoActivity : Activity(), Hinge.Listener {
     private var drawnFor: Configuration? = null
     private var dial: ChronoDial? = null
     private val pushers = mutableListOf<Pusher>()
-    private var hinge: Hinge? = null
-    private var halfOpen = false
+    /** Flex mode (25 Dec 2026): where the crease lies in the window while the phone stands half-folded. */
+    private var posture: Posture? = null
+    private val crease get() = posture?.crease
+    private var gathering = false
+    /** A report from the last run is on screen, and nothing is drawn over it. */
+    private var reporting = false
     private var lengthChosen = 0L
     private val redraw: () -> Unit = { if (sheet == null) render() }
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
-        if (Crash.show(this, "Sveglia")) return
+        if (Crash.show(this, "Sveglia")) { reporting = true; return }
         Kit.follow(this)
         setShowWhenLocked(true)
+        Flex.forTests(this)
+        posture = Posture(this, window.decorView) { if (sheet == null) { gathering = true; render() } }
         lengthChosen = Chrono.lastLength(this)
         face = if (Chrono.timers(this).isEmpty() && Chrono.watch(this).let { it.running || it.banked > 0 }) Face.STOPWATCH else Face.TIMER
         drawnFor = Configuration(resources.configuration)
@@ -129,17 +139,20 @@ class CronografoActivity : Activity(), Hinge.Listener {
         }
     }
 
+    override fun onStart() { super.onStart(); posture?.start() }
+    override fun onStop() { posture?.stop(); super.onStop() }
+
     override fun onResume() {
         super.onResume()
-        Chrono.listen(redraw)
-        hinge = Hinge(this, this).also { it.start() }
+        // The bedside clock keeps to the dark; back here the phone's own light or dark setting holds
+        Kit.follow(this)
+        Chrono.listen(redraw); Chrono.watched = true
         tick.run()
     }
 
     override fun onPause() {
         super.onPause()
-        Chrono.unlisten(redraw)
-        hinge?.stop(); hinge = null
+        Chrono.unlisten(redraw); Chrono.watched = false
         dial?.removeCallbacks(tick)
     }
 
@@ -147,7 +160,8 @@ class CronografoActivity : Activity(), Hinge.Listener {
         super.onConfigurationChanged(c); Kit.follow(this)
         val was = drawnFor; drawnFor = Configuration(c)
         val open = sheet?.takeIf { !it.closing }
-        if (open != null && sameWindow(was, c)) return
+        // Only a taskbar came or went: the page follows that by itself, and isn't drawn again
+        if (sameWindow(was, c) && (open != null || crease != null || wide(c) == drawnWide)) return
         val add = adding.takeIf { open != null }?.also { it.place.note(this, open!!) }
         val held = holding.takeIf { open != null }
         sheet = null; adding = null; holding = null
@@ -155,14 +169,6 @@ class CronografoActivity : Activity(), Hinge.Listener {
         add?.let { addSheet(it) }
         held?.let { id -> Chrono.timers(this).firstOrNull { it.id == id }?.let { timerSheet(it) } }
     }
-
-    /** The half-folded worktop posture comes and goes with the hinge, not with a configuration change. */
-    override fun onAngle(angle: Float) {
-        val half = angle in 60f..150f && wideMain()
-        if (half != halfOpen) { halfOpen = half; if (sheet == null) render() }
-    }
-
-    private fun wideMain() = resources.configuration.let { it.smallestScreenWidthDp >= 600 && it.screenWidthDp > it.screenHeightDp }
 
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
         if (e.actionMasked == MotionEvent.ACTION_DOWN) { pushers.forEach { it.wake() }; dial?.touched() }
@@ -178,6 +184,7 @@ class CronografoActivity : Activity(), Hinge.Listener {
             val now = System.currentTimeMillis()
             dial?.let { d -> fill(d, now) }
             listLines.forEach { (row, line) -> row.setSub(line()) }
+            sides()
             dial?.postDelayed(this, 250)
         }
     }
@@ -199,19 +206,28 @@ class CronografoActivity : Activity(), Hinge.Listener {
 
     // ---- Pages ------------------------------------------------------------------------------------
 
+    private var drawnWide = false
+    private var drawnFace: Face? = null
+    private fun wide(c: Configuration) = c.screenWidthDp > c.screenHeightDp || c.smallestScreenWidthDp >= 600
+
     private fun render() {
-        window.statusBarColor = Kit.GROUND; window.navigationBarColor = Kit.GROUND
-        pushers.clear(); listLines.clear()
+        if (reporting) return
+        val at = findViewById<View>(com.cerniera.kit.R.id.kit_screen)?.scrollY ?: 0
+        val was = drawnFace; drawnFace = face
+        window.statusBarColor = Kit.GROUND; window.navigationBarColor = Kit.GROUND; Legible.bars(this, Kit.dark)
+        pushers.clear(); listLines.clear(); sideLines.clear(); bench = null; keys = null
         val now = System.currentTimeMillis()
         val d = ChronoDial(this).also { dial = it; fill(it, now) }
-        val cfg = resources.configuration
-        val wide = cfg.screenWidthDp > cfg.screenHeightDp || cfg.smallestScreenWidthDp >= 600
+        val wide = wide(resources.configuration).also { drawnWide = it }
         val root: View = when {
-            halfOpen -> worktop(d)
+            crease != null -> worktop(d, crease!!)
             wide -> twoPanes(d)
             else -> column(d)
         }
-        setContentView(insetFrame(root))
+        // Half-folded, the page is laid against the glass itself, so the crease falls where it really is
+        window.setDecorFitsSystemWindows(crease == null)
+        setContentView(if (crease != null) root else insetFrame(root))
+        if (was == face) keepPlace(at)
         record(root)
         dial?.removeCallbacks(tick); dial?.post(tick)
     }
@@ -270,7 +286,7 @@ class CronografoActivity : Activity(), Hinge.Listener {
             top = Pusher(this, when { first == null -> "Start"; first.ringing -> "Stop"; first.running -> "Pause"; else -> "Start" }) {
                 val f = first
                 when {
-                    f == null -> { Chrono.begin(this, lengthChosen.coerceAtLeast(1000)); }
+                    f == null -> if (lengthChosen >= 1000) Chrono.begin(this, lengthChosen)
                     f.ringing -> TimerRing.send(this, TimerRing.STOP)
                     f.running -> Chrono.put(this, Chrono.pause(f, System.currentTimeMillis()))
                     else -> Chrono.put(this, Chrono.start(f, System.currentTimeMillis()))
@@ -319,23 +335,142 @@ class CronografoActivity : Activity(), Hinge.Listener {
         }
     }
 
-    /** Half-folded on a worktop: the dial above the crease, two large pushers below it. */
-    private fun worktop(d: ChronoDial): View {
+    private var bench: View? = null
+    private var keys: Pair<Slab, Slab>? = null
+
+    /**
+     * Half-folded on a worktop: the dial above the crease with what it can't say itself on either side,
+     * and on the flat half the two pushers, large, beside the lengths, the timers or the laps.
+     */
+    private fun worktop(d: ChronoDial, at: Rect): View {
         val (top, bottom) = pusherPair()
-        top.big = true; bottom.big = true
-        val upper = FrameLayout(this).apply { addView(d, FrameLayout.LayoutParams(-2, -1, Gravity.CENTER).apply { setMargins(px(12), px(12), px(12), px(24)) }) }
-        val lower = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
-            setPadding(px(40), px(36), px(40), px(36))
-            addView(top, LinearLayout.LayoutParams(0, px(96), 1f).apply { marginEnd = px(20) })
-            addView(bottom, LinearLayout.LayoutParams(0, px(96), 1f))
+        // The same two pushers, cut as keys: found without looking, one bright and one dark
+        val go = Slab(this, top.label, "", bright = true, hold = false) { top.onPush() }
+        val then = Slab(this, bottom.label, "", bright = false, hold = false) { bottom.onPush() }
+        keys = go to then
+        val upper = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val (l, r) = beside()
+        upper.addView(l, LinearLayout.LayoutParams(0, -2, 1f))
+        upper.addView(d, LinearLayout.LayoutParams(-2, -1))
+        upper.addView(r, LinearLayout.LayoutParams(0, -2, 1f))
+
+        val hand = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(faces())
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(go, LinearLayout.LayoutParams(0, -1, 1f).apply { marginEnd = px(14) })
+                addView(then, LinearLayout.LayoutParams(0, -1, 1f))
+            }, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = px(16) })
         }
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setBackgroundColor(Kit.GROUND)
-            addView(upper, LinearLayout.LayoutParams(-1, 0, 1f))
-            addView(lower, LinearLayout.LayoutParams(-1, 0, 1f))
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        if (face == Face.TIMER) timerBench(list) else watchBench(list)
+        val scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(list, FrameLayout.LayoutParams(-1, -2)) }.also { bench = it }
+        val lower = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(hand, LinearLayout.LayoutParams(0, -1, 1f).apply { marginEnd = px(24) })
+            addView(scroll, LinearLayout.LayoutParams(0, -1, 1f))
+        }
+        // A shade below the dial's ground by day as by night, so the cards and keys stand up from it
+        val ground = if (Kit.dark) 0xFF080B0A.toInt() else 0xFFE2DBCD.toInt()
+        val root = object : FrameLayout(this) {
+            private val p = Paint()
+            init { setWillNotDraw(false) }
+            /** The flat half is the bench: a shade apart from the dial's ground, meeting it in one line at the crease. */
+            override fun onDraw(c: Canvas) {
+                p.color = ground; c.drawRect(0f, at.bottom.toFloat(), width.toFloat(), height.toFloat(), p)
+                p.color = Kit.HAIRLINE; c.drawRect(0f, at.bottom.toFloat(), width.toFloat(), at.bottom + px(1).toFloat(), p)
+            }
+        }.apply {
+            setBackgroundColor(Kit.GROUND)
+            addView(upper, FrameLayout.LayoutParams(-1, at.top))
+            addView(lower, FrameLayout.LayoutParams(-1, -1).apply { topMargin = at.bottom })
+            setOnApplyWindowInsetsListener { _, i ->
+                val b = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                upper.setPadding(b.left + px(28), b.top + px(14), b.right + px(28), px(24))
+                lower.setPadding(b.left + px(28), px(28), b.right + px(28), maxOf(b.bottom, px(12)) + px(14))
+                WindowInsets.CONSUMED
+            }
+        }
+        window.navigationBarColor = ground
+        if (gathering) {
+            gathering = false
+            // The page gathers either side of the crease
+            for ((v, from) in listOf(upper to px(40), lower to -px(28))) {
+                v.alpha = 0f; v.translationY = from.toFloat()
+                v.animate().alpha(1f).translationY(0f).setDuration(Flex.GATHER).setInterpolator(Kit.ease).start()
+            }
+        }
+        return root
+    }
+
+    /** Either side of the dial: what the hands can't say. A name and an hour for a timer, laps for the watch. */
+    private fun beside(): Pair<View, View> {
+        fun word(small: String, big: () -> String): View = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            val v = text(big(), 30f, Kit.INK, displayFace = true).apply { gravity = Gravity.CENTER; maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
+            addView(text(small.uppercase(), 11.5f, Kit.CHAMPAGNE, 500).apply { letterSpacing = 0.2f; gravity = Gravity.CENTER })
+            addView(v, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8) })
+            setPadding(px(8), 0, px(8), 0)
+            sideLines += v to big
+        }
+        val now = System.currentTimeMillis()
+        if (face == Face.STOPWATCH) {
+            val w = Chrono.watch(this)
+            val lens = Chrono.lapLengths(w.laps)
+            if (lens.isEmpty()) return word("Lap") { if (w.running) "1" else "None" } to word("Bezel") { Chrono.scale(this).name.lowercase().replaceFirstChar { it.uppercase() } }
+            return word("Lap ${w.laps.size + if (w.running) 1 else 0}") { Chrono.clock(if (w.running) Chrono.watch(this).elapsed(System.currentTimeMillis()) - w.laps.last() else lens.last(), tenths = true) } to
+                word("Best lap") { Chrono.clock(lens.min(), tenths = true) }
+        }
+        val t = Chrono.timers(this).sortedWith(compareBy<Chrono.Timer> { !it.ringing }.thenBy { if (it.running) 0 else 1 }.thenBy { it.remaining(now) }).firstOrNull()
+            ?: return word("Length") { Chrono.words(lengthChosen) } to word("Would ring at") { hour(System.currentTimeMillis() + lengthChosen) }
+        return word("Timer") { t.label.ifBlank { Chrono.words(t.length) } } to
+            word(if (t.ringing) "Time is up" else if (t.running) "Rings at" else "Paused at") { if (t.ringing) "Now" else if (t.running) hour(t.endsAt!!) else Chrono.clock(t.left) }
+    }
+
+    private fun hour(at: Long) = java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault()).toLocalTime().let { "%02d:%02d".format(it.hour, it.minute) }
+
+    private val lengths = listOf(1, 3, 5, 10, 15, 30, 60)
+
+    /** The common lengths in one row, all of them in sight: no scrolling with a floury hand. */
+    private fun minuteKeys(pick: (Int) -> Unit) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        lengths.forEachIndexed { i, m ->
+            addView(text("$m", 15f, Kit.INK, 500).apply {
+                gravity = Gravity.CENTER; contentDescription = if (m == 60) "1 hour" else "$m min"
+                background = com.cerniera.kit.rounded(Kit.RAISED, px(22).toFloat(), Kit.HAIRLINE, px(1))
+                setOnClickListener { it.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM); pick(m) }
+            }, LinearLayout.LayoutParams(0, px(48), 1f).apply { if (i > 0) marginStart = px(5) })
         }
     }
+
+    private fun timerBench(b: LinearLayout) {
+        fun add(v: View, top: Int = 0) = b.addView(v, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(top) })
+        val list = Chrono.timers(this)
+        if (list.isEmpty()) {
+            val drums = LengthDial(this, lengthChosen) { lengthChosen = it; dial?.let { d -> fill(d, System.currentTimeMillis()) }; sides() }
+            add(minuteKeys { m -> lengthChosen = m * 60_000L; drums.set(lengthChosen); dial?.let { d -> fill(d, System.currentTimeMillis()) }; sides() })
+            add(drums, 14)
+            add(text("Minutes above, or roll the drums, then Start.", 12.5f, Kit.MUTED).apply { setPadding(px(4), 0, 0, 0) }, 12)
+            return
+        }
+        add(timersCard(list))
+        add(eyebrow("Start another · minutes"))
+        add(minuteKeys { m -> Chrono.begin(this, m * 60_000L); render() })
+        add(text("Hold a timer for +1 min, reset or remove.", 12.5f, Kit.MUTED).apply { setPadding(px(4), 0, 0, 0) }, 12)
+    }
+
+    private fun watchBench(b: LinearLayout) {
+        fun add(v: View, top: Int = 0) = b.addView(v, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(top) })
+        val scale = Chrono.scale(this)
+        add(lapsCard(Chrono.watch(this)))
+        add(eyebrow("The bezel"))
+        add(Segmented(this, listOf("Tachymeter", "Pulsometer", "Plain"), scale.ordinal) { i -> Chrono.setScale(this, Chrono.Scale.values()[i]); render() })
+        bezelWords(scale)?.let { add(text(it, 13.5f, Kit.MUTED).apply { setPadding(px(4), 0, 0, 0) }, 10) }
+    }
+
+    private val sideLines = mutableListOf<Pair<TextView, () -> String>>()
+    private fun sides() = sideLines.forEach { (v, words) -> words().let { if (v.text.toString() != it) v.text = it } }
 
     // ---- What sits beside the dial --------------------------------------------------------------
 
@@ -346,7 +481,7 @@ class CronografoActivity : Activity(), Hinge.Listener {
         val ringing = list.filter { it.ringing }
         if (ringing.isNotEmpty()) {
             s.add(Card(this).apply {
-                ringing.forEach { t -> row(Row(this@CronografoActivity, "Time is up", t.label.ifBlank { Chrono.words(t.length) }, endValue("0:00", Kit.ROSSO))) }
+                ringing.forEach { t -> row(Row(this@CronografoActivity, "Time is up", t.label.ifBlank { Chrono.words(t.length) }, endValue("0:00", Kit.INK))) }
             }, px(16))
             s.add(primary("Stop") { TimerRing.send(this, TimerRing.STOP) }, px(10))
             s.add(primary("One more minute", filled = false) { TimerRing.send(this, TimerRing.MORE) }, px(10))
@@ -365,26 +500,7 @@ class CronografoActivity : Activity(), Hinge.Listener {
             s.add(primary("Start") { if (lengthChosen >= 1000) { Chrono.begin(this, lengthChosen, label.text.toString().trim()); render() } }, px(14))
         } else {
             s.section("Timers")
-            val c = Card(this)
-            list.sortedWith(compareBy<Chrono.Timer> { !it.ringing }.thenBy { if (it.running) 0 else 1 }.thenBy { it.id }).forEach { t ->
-                val line = {
-                    val n = System.currentTimeMillis()
-                    when {
-                        t.ringing -> "Time is up"
-                        t.running -> "${Chrono.clock(t.remaining(n))} left · rings at " + java.time.Instant.ofEpochMilli(t.endsAt!!).atZone(java.time.ZoneId.systemDefault()).toLocalTime().let { "%02d:%02d".format(it.hour, it.minute) }
-                        else -> "Paused at ${Chrono.clock(t.remaining(n))} of ${Chrono.words(t.length)}"
-                    }
-                }
-                val row = Row(this, t.label.ifBlank { Chrono.words(t.length) }, line(), endValue(if (t.running) "Pause" else if (t.ringing) "Stop" else "Start", Kit.CHAMPAGNE)) {
-                    val n = System.currentTimeMillis()
-                    when { t.ringing -> TimerRing.send(this, TimerRing.STOP); t.running -> Chrono.put(this, Chrono.pause(t, n)); else -> Chrono.put(this, Chrono.start(t, n)) }
-                    render()
-                }
-                row.setOnLongClickListener { timerSheet(t); true }
-                listLines += row to line
-                c.row(row)
-            }
-            s.add(c)
+            s.add(timersCard(list))
             s.add(text("Hold a timer for +1 min, reset or remove. Two running: the second shows in the register at 9.", 12.5f, Kit.MUTED).apply { tag = SECONDARY; setPadding(px(4), px(8), 0, 0) }, 0)
             s.add(primary("Add a timer", filled = false) { addSheet() }, px(14))
         }
@@ -393,11 +509,19 @@ class CronografoActivity : Activity(), Hinge.Listener {
     private fun timerSheet(t: Chrono.Timer) {
         holding = t.id
         sheet = Sheet.show(this, t.label.ifBlank { Chrono.words(t.length) }, onClose = { sheet = null; holding = null; render() }) { sh ->
-            val n = System.currentTimeMillis()
-            sh.body.addView(primary("+1 min") { Chrono.put(this, Chrono.addMinute(t, n)); sh.dismiss() })
-            sh.body.addView(primary("Reset to ${Chrono.words(t.length)}", filled = false) { Chrono.put(this, Chrono.reset(t)); sh.dismiss() },
+            // As it stands when it is touched, not as it stood when the sheet opened: it may have rung since
+            fun live() = Chrono.timers(this).firstOrNull { it.id == t.id }
+            sh.body.addView(primary("+1 min") {
+                live()?.let { if (it.ringing) TimerRing.send(this, TimerRing.MORE) else Chrono.put(this, Chrono.addMinute(it, System.currentTimeMillis())) }; sh.dismiss()
+            })
+            sh.body.addView(primary("Reset to ${Chrono.words(t.length)}", filled = false) {
+                live()?.let { if (it.ringing) TimerRing.send(this, TimerRing.STOP) else Chrono.put(this, Chrono.reset(it)) }; sh.dismiss()
+            },
                 LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(10) })
-            sh.body.addView(primary("Remove", filled = false) { Chrono.remove(this, t.id); sh.dismiss() },
+            sh.body.addView(primary("Remove", filled = false) {
+                if (live()?.ringing == true) TimerRing.send(this, TimerRing.STOP)
+                Chrono.remove(this, t.id); sh.dismiss()
+            },
                 LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(10); bottomMargin = px(16) })
         }
     }
@@ -421,20 +545,41 @@ class CronografoActivity : Activity(), Hinge.Listener {
 
     private fun watchDetails(s: Screen) {
         val w = Chrono.watch(this)
-        val now = System.currentTimeMillis()
         val scale = Chrono.scale(this)
         s.section("The bezel")
         s.add(Segmented(this, listOf("Tachymeter", "Pulsometer", "Plain"), scale.ordinal) { i -> Chrono.setScale(this, Chrono.Scale.values()[i]); render() })
-        // What the bezel reads, in words, once the hand has stopped (or at the last lap)
-        val read = if (w.laps.isNotEmpty()) Chrono.lapLengths(w.laps).last() else w.elapsed(now)
-        val words = when (scale) {
-            Chrono.Scale.TACHYMETER -> Chrono.tachymeter(read)?.let { "$it an hour over a measured mile or kilometre" } ?: "Time a measured mile or kilometre (7 to 60 seconds) and the bezel gives the speed"
-            Chrono.Scale.PULSOMETER -> Chrono.pulsometer(read)?.let { "$it beats a minute, from 15 beats" } ?: "Start, count 15 beats, stop: the bezel gives the heart rate"
-            Chrono.Scale.PLAIN -> null
-        }
+        val words = bezelWords(scale)
         if (words != null) s.add(text(words, 13.5f, Kit.MUTED).apply { setPadding(px(4), px(10), 0, 0) })
 
         s.section("Laps")
+        s.add(lapsCard(w))
+    }
+
+    private fun timersCard(list: List<Chrono.Timer>): Card {
+        val c = Card(this)
+        list.sortedWith(compareBy<Chrono.Timer> { !it.ringing }.thenBy { if (it.running) 0 else 1 }.thenBy { it.id }).forEach { t ->
+            val line = {
+                val n = System.currentTimeMillis()
+                when {
+                    t.ringing -> "Time is up"
+                    t.running -> "${Chrono.clock(t.remaining(n))} left · rings at " + java.time.Instant.ofEpochMilli(t.endsAt!!).atZone(java.time.ZoneId.systemDefault()).toLocalTime().let { "%02d:%02d".format(it.hour, it.minute) }
+                    else -> "Paused at ${Chrono.clock(t.remaining(n))} of ${Chrono.words(t.length)}"
+                }
+            }
+            val row = Row(this, t.label.ifBlank { Chrono.words(t.length) }, line(), endValue(if (t.running) "Pause" else if (t.ringing) "Stop" else "Start", Kit.CHAMPAGNE)) {
+                val n = System.currentTimeMillis()
+                when { t.ringing -> TimerRing.send(this, TimerRing.STOP); t.running -> Chrono.put(this, Chrono.pause(t, n)); else -> Chrono.put(this, Chrono.start(t, n)) }
+                render()
+            }
+            row.setOnLongClickListener { timerSheet(t); true }
+            listLines += row to line
+            c.row(row)
+        }
+        return c
+    }
+
+    private fun lapsCard(w: Chrono.Watch): Card {
+        val now = System.currentTimeMillis()
         val c = Card(this)
         if (w.laps.isEmpty()) c.row(Row(this, if (w.running) "Lap 1" else "No laps", if (w.running) "The lower pusher marks a lap" else "Start with the upper pusher, lap with the lower"))
         else {
@@ -450,7 +595,18 @@ class CronografoActivity : Activity(), Hinge.Listener {
                     if (lens.size > 1 && len == best) endValue("Best", Kit.CHAMPAGNE) else null))
             }
         }
-        s.add(c)
+        return c
+    }
+
+    /** What the bezel reads, in words, once the hand has stopped (or at the last lap). */
+    private fun bezelWords(scale: Chrono.Scale): String? {
+        val w = Chrono.watch(this); val now = System.currentTimeMillis()
+        val read = if (w.laps.isNotEmpty()) Chrono.lapLengths(w.laps).last() else w.elapsed(now)
+        return when (scale) {
+            Chrono.Scale.TACHYMETER -> Chrono.tachymeter(read)?.let { "$it an hour over a measured mile or kilometre" } ?: "Time a measured mile or kilometre (7 to 60 seconds) and the bezel gives the speed"
+            Chrono.Scale.PULSOMETER -> Chrono.pulsometer(read)?.let { "$it beats a minute, from 15 beats" } ?: "Start, count 15 beats, stop: the bezel gives the heart rate"
+            Chrono.Scale.PLAIN -> null
+        }
     }
 
     /** How it works (30 Nov 2026): folded under the dial, in place of the doctrine card at the foot. */
@@ -459,22 +615,23 @@ class CronografoActivity : Activity(), Hinge.Listener {
             "One dial" to "Start a second timer and a register swells out of the face at 9 o'clock while the first moves aside, as a mono-compax becomes a bi-compax.",
             "Left alone" to "Once running, the bezel's numerals and the minute track fall back, leaving the hands and the register. A touch brings them back.",
             "The pushers" to "They sit low in the screen's edge at 2 and 4 o'clock and rise when your hand comes to the glass, receding 3.2 seconds after.",
-            "The fold" to "Half-folded on a worktop, the dial stands above the crease and two large pushers lie below it. Folding or unfolding stops a timer that has run out.",
+            "The fold" to "Half-folded on a worktop, the dial stands above the crease; the pushers, the lengths and the laps lie below it. Folding or unfolding stops a timer that has run out.",
         )), px(18))
     }
 
     /** Where the dial and pushers landed, for the four-shape check (files/chrono-layout.json). */
     private fun record(root: View) {
-        root.viewTreeObserver.addOnGlobalLayoutListener(object : ViewTreeObserver.OnGlobalLayoutListener {
-            override fun onGlobalLayout() {
-                if (root.height <= 0) return
-                fun box(v: View?): String? { if (v == null || v.height <= 0 || !v.isShown) return null; val p = IntArray(2); v.getLocationInWindow(p); return "[${p[0]}, ${p[1]}, ${p[0] + v.width}, ${p[1] + v.height}]" }
-                val o = IntArray(2).also { root.getLocationInWindow(it) }
-                val parts = listOf("dial" to dial, "pusher-top" to pushers.getOrNull(0), "pusher-bottom" to pushers.getOrNull(1))
-                    .mapNotNull { (k, v) -> box(v)?.let { "\"$k\": $it" } }.joinToString(", ")
-                val json = "{\"face\": \"${face.name}\", \"half\": $halfOpen, \"rotation\": ${display?.rotation ?: 0}, \"origin\": [${o[0]}, ${o[1]}], \"view\": [${root.width}, ${root.height}], \"parts\": {$parts}}"
-                runCatching { java.io.File(filesDir, "chrono-layout.json").writeText(json) }
-            }
-        })
+        // On the page itself, so it goes when the page goes (see Panes.record)
+        root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (root.height <= 0) return@addOnLayoutChangeListener
+            fun box(v: View?): String? { if (v == null || v.height <= 0 || !v.isShown) return null; val p = IntArray(2); v.getLocationInWindow(p); return "[${p[0]}, ${p[1]}, ${p[0] + v.width}, ${p[1] + v.height}]" }
+            val o = IntArray(2).also { root.getLocationInWindow(it) }
+            val parts = listOf("dial" to dial, "pusher-top" to pushers.getOrNull(0), "pusher-bottom" to pushers.getOrNull(1))
+                .mapNotNull { (k, v) -> box(v)?.let { "\"$k\": $it" } }.joinToString(", ")
+            val json = "{\"face\": \"${face.name}\", \"half\": ${crease != null}, \"rotation\": ${display?.rotation ?: 0}, \"origin\": [${o[0]}, ${o[1]}], \"view\": [${root.width}, ${root.height}], \"parts\": {$parts}}"
+            runCatching { java.io.File(filesDir, "chrono-layout.json").writeText(json) }
+            if (crease != null) root.postDelayed({ if (root.isAttachedToWindow) Flex.record(this@CronografoActivity, "cronografo", crease, root, mapOf("high dial" to dial, "low top" to keys?.first, "low bottom" to keys?.second, "low bench" to bench)) }, 600)
+            else Flex.record(this@CronografoActivity, "cronografo", null, root, emptyMap())
+        }
     }
 }

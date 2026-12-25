@@ -90,7 +90,7 @@ object Chrono {
 
     // ---- Kept ---------------------------------------------------------------------------------
 
-    private fun prefs(c: Context) = c.getSharedPreferences("cronografo", Context.MODE_PRIVATE)
+    private fun prefs(c: Context) = Kept.prefs(c, "cronografo")
 
     fun timers(c: Context): List<Timer> = runCatching {
         val a = JSONArray(prefs(c).getString("timers", "[]"))
@@ -129,14 +129,16 @@ object Chrono {
     fun recover(c: Context) {
         val now = System.currentTimeMillis()
         timers(c).filter { it.running && it.endsAt != null && it.endsAt <= now }.forEach { t ->
-            put(c, t.copy(ringing = true, left = 0))
-            runCatching { c.startForegroundService(Intent(c, TimerRing::class.java).setAction(TimerRing.RING).putExtra("id", t.id)) }
+            // By way of an alarm a moment from now: from Android 15 a restart itself may not start a sound
+            put(c, t.copy(endsAt = now + 1500))
         }
         sync(c)
     }
 
     // ---- Who is watching --------------------------------------------------------------------------
 
+    /** Cronografo is on screen: a timer that ends is shown there, not by a card laid over it. */
+    @Volatile var watched = false
     private val listeners = mutableSetOf<() -> Unit>()
     private val main by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
     fun listen(l: () -> Unit) = synchronized(listeners) { listeners += l }

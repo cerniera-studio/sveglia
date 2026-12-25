@@ -16,15 +16,16 @@ import com.cerniera.kit.text
 class SleepPrivacyActivity : Activity() {
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
-        if (Crash.show(this, "Sveglia")) return
+        if (Crash.show(this, "Sveglia")) { reporting = true; return }
         Kit.follow(this)
         render()
     }
 
-    override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); Kit.follow(this); render() }
+    override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); Kit.follow(this); if (!reporting) render() }
+    private var reporting = false
 
     private fun render() {
-        window.statusBarColor = Kit.GROUND; window.navigationBarColor = Kit.GROUND
+        window.statusBarColor = Kit.GROUND; window.navigationBarColor = Kit.GROUND; Legible.bars(this, Kit.dark)
         val s = Screen(this, "Sleep", "Sveglia · Health Connect")
         // Open, not folded: this page is only the explanation
         listOf(

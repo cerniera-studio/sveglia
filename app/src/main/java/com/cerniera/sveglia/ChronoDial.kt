@@ -119,7 +119,7 @@ class ChronoDial(ctx: Context) : View(ctx) {
         } else if (scale != Chrono.Scale.PLAIN) {
             p.style = Paint.Style.FILL; p.textAlign = Paint.Align.CENTER; p.typeface = Kit.sans(context, 500)
             p.textSize = (R - face) * 0.36f
-            p.color = withAlpha(Kit.CHAMPAGNE, 0.9f - 0.55f * calm)
+            p.color = withAlpha(Kit.CHAMPAGNE, 1f - 0.3f * calm)
             val marks = if (scale == Chrono.Scale.TACHYMETER) listOf(500, 300, 200, 150, 120, 100, 90, 80, 70, 60).map { it to 3600f / it }
                 else listOf(200, 150, 120, 100, 90, 80, 70, 60, 50, 40, 30, 20).map { it to 900f / it }
             marks.forEach { (v, sec) ->
@@ -131,7 +131,7 @@ class ChronoDial(ctx: Context) : View(ctx) {
                 p.strokeWidth = context.px(1).toFloat()
                 c.drawLine(cx + (face + 1) * cos(a).toFloat(), cy + (face + 1) * sin(a).toFloat(), cx + (face + context.px(4)) * cos(a).toFloat(), cy + (face + context.px(4)) * sin(a).toFloat(), p)
             }
-            p.textSize = (R - face) * 0.24f; p.color = withAlpha(Kit.MUTED, 1f - 0.7f * calm)
+            p.textSize = maxOf((R - face) * 0.24f, context.px(9).toFloat()); p.color = withAlpha(Kit.MUTED, 1f - 0.3f * calm)
             c.drawText(if (scale == Chrono.Scale.TACHYMETER) "TACHYMETER" else "PULSATIONS · 15", cx, cy + face * 0.62f, p)
         }
 
@@ -179,10 +179,9 @@ class ChronoDial(ctx: Context) : View(ctx) {
  * the screen, receding 3.2 s after. [label] says what it does now.
  */
 @SuppressLint("ViewConstructor")
-class Pusher(ctx: Context, var label: String, private val onPush: () -> Unit) : View(ctx) {
+class Pusher(ctx: Context, var label: String, val onPush: () -> Unit) : View(ctx) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private var lit = 0.35f
-    var big = false
 
     init {
         isClickable = true
@@ -205,13 +204,13 @@ class Pusher(ctx: Context, var label: String, private val onPush: () -> Unit) : 
     override fun onDraw(c: Canvas) {
         val r = RectF(0f, 0f, width.toFloat(), height.toFloat())
         val rad = min(width, height) / 2f
-        p.style = Paint.Style.FILL; p.color = withAlpha(Kit.CHAMPAGNE, if (big) 0.9f else 0.18f + 0.72f * lit)
+        p.style = Paint.Style.FILL; p.color = withAlpha(Kit.CHAMPAGNE, 0.18f + 0.72f * lit)
         c.drawRoundRect(r, rad, rad, p)
-        if (lit > 0.6f || big) {
+        if (lit > 0.6f) {
             p.color = Kit.GROUND; p.textAlign = Paint.Align.CENTER; p.typeface = Kit.sans(context, 600)
-            p.textSize = if (big) context.px(18).toFloat() else context.px(11).toFloat()
-            p.alpha = (255 * if (big) 1f else ((lit - 0.6f) / 0.4f).coerceIn(0f, 1f)).roundToInt()
-            if (big || width > height) c.drawText(label, r.centerX(), r.centerY() + p.textSize * 0.35f, p)
+            p.textSize = context.px(11).toFloat()
+            p.alpha = (255 * ((lit - 0.6f) / 0.4f).coerceIn(0f, 1f)).roundToInt()
+            if (width > height) c.drawText(label, r.centerX(), r.centerY() + p.textSize * 0.35f, p)
             else { c.save(); c.rotate(90f, r.centerX(), r.centerY()); c.drawText(label, r.centerX(), r.centerY() + p.textSize * 0.35f, p); c.restore() }
         }
     }
@@ -265,6 +264,16 @@ class LengthDial(ctx: Context, ms: Long, private val changed: (Long) -> Unit) : 
 
     override fun onDetachedFromWindow() { roll?.cancel(); super.onDetachedFromWindow() }
 
+    private fun turn(i: Int, by: Int) {
+        roll?.cancel()
+        pos[i] = Math.floorMod(value(i) + by, sizes[i]).toFloat()
+        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); describe(); changed(length); invalidate()
+    }
+
+    override fun onInitializeAccessibilityNodeInfo(n: android.view.accessibility.AccessibilityNodeInfo) { super.onInitializeAccessibilityNodeInfo(n); Turning.offer(n, listOf("Hours", "Minutes", "Seconds")) }
+    override fun performAccessibilityAction(action: Int, args: android.os.Bundle?) =
+        Turning.asked(action)?.let { (i, by) -> turn(i, by); true } ?: super.performAccessibilityAction(action, args)
+
     private fun describe() { contentDescription = "Timer length " + Chrono.words(length) }
 
     override fun onDraw(c: Canvas) {
@@ -276,7 +285,10 @@ class LengthDial(ctx: Context, ms: Long, private val changed: (Long) -> Unit) : 
         c.drawLine(context.px(24).toFloat(), cy - half, width - context.px(24).toFloat(), cy - half, p)
         c.drawLine(context.px(24).toFloat(), cy + half, width - context.px(24).toFloat(), cy + half, p)
         p.typeface = Kit.sans(context, 500); p.textSize = context.px(10).toFloat(); p.color = Kit.MUTED
-        listOf("H", "MIN", "S").forEachIndexed { i, s -> c.drawText(s, cols[i], cy + half + context.px(14), p) }
+        // Beside the chosen figure, clear of the next one coming up under it
+        p.textAlign = Paint.Align.LEFT; p.textSize = context.px(11).toFloat()
+        listOf("H", "MIN", "S").forEachIndexed { i, s -> c.drawText(s, cols[i] + context.px(33), cy + context.px(15), p) }
+        p.textAlign = Paint.Align.CENTER
         p.typeface = Kit.display(context)
         for (i in 0..2) {
             val base = floor(pos[i])

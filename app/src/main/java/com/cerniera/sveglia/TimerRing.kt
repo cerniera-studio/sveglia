@@ -7,8 +7,6 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.media.AudioAttributes
-import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Handler
 import android.os.IBinder
@@ -26,7 +24,8 @@ import com.cerniera.kit.Hinge
  */
 class TimerRing : Service(), Hinge.Listener {
     private val h = Handler(Looper.getMainLooper())
-    private var player: MediaPlayer? = null
+    private val voice by lazy { Voice(this, "Timer sound") }
+    private val tired = Runnable { silence() }
     private var vibrator: Vibrator? = null
     private var hinge: Hinge? = null
 
@@ -49,17 +48,21 @@ class TimerRing : Service(), Hinge.Listener {
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Timer ends", NotificationManager.IMPORTANCE_HIGH).apply {
             setSound(null, null); enableVibration(false); description = "A timer that has run out"
         })
+        nm.createNotificationChannel(NotificationChannel(CHANNEL_SEEN, "Timer on screen", NotificationManager.IMPORTANCE_LOW).apply {
+            setSound(null, null); enableVibration(false); description = "A timer that has run out while Cronografo is showing"
+        })
+        val seen = Chrono.watched
         val show = PendingIntent.getActivity(this, 42, Intent(this, CronografoActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("face", "timer"), PendingIntent.FLAG_IMMUTABLE)
         fun act(label: String, action: String) = Notification.Action.Builder(null, label,
             PendingIntent.getService(this, action.hashCode(), android.content.Intent(this, TimerRing::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE)).build()
         val t = ringing()
-        val n = Notification.Builder(this, CHANNEL)
+        val n = Notification.Builder(this, if (seen) CHANNEL_SEEN else CHANNEL)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle(t.firstOrNull()?.let { it.label.ifBlank { Chrono.words(it.length) } } ?: "Timer")
             .setContentText(if (t.size > 1) "${t.size} timers are up · fold or unfold to stop" else "Time is up · fold or unfold to stop")
             .setCategory(Notification.CATEGORY_ALARM)
-            .setFullScreenIntent(show, true)
+            .apply { if (!seen) setFullScreenIntent(show, true) }
             .setContentIntent(show)
             .setOngoing(true)
             .addAction(act("+1 min", MORE))
@@ -74,37 +77,35 @@ class TimerRing : Service(), Hinge.Listener {
 
     private fun ring() {
         Chrono.changed()
-        if (player == null) {
-            val u = Uri.parse(Sounds.uri(this, "campanile"))
-            player = runCatching {
-                MediaPlayer().apply {
-                    setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
-                    setDataSource(this@TimerRing, u); isLooping = true; setVolume(0.25f, 0.25f); prepare(); start()
-                }
-            }.onFailure { Crash.save(this, "Sveglia", "Timer sound", it) }.getOrNull()
+        // Each timer that runs out has its own two minutes, even while another still rings
+        h.removeCallbacks(tired); h.postDelayed(tired, 2 * 60_000L)
+        if (!voice.sounding) {
+            voice.play(listOf(Uri.parse(Sounds.uri(this, "campanile")), Uri.parse(Sounds.default(this))), 0.25f)
             val start = System.currentTimeMillis()
             h.post(object : Runnable {
                 override fun run() {
-                    val p = player ?: return
+                    if (!voice.sounding) return
                     val t = ((System.currentTimeMillis() - start) / 8_000f).coerceIn(0f, 1f)
-                    runCatching { p.setVolume(0.25f + 0.75f * t, 0.25f + 0.75f * t) }
+                    voice.volume(0.25f + 0.75f * t)
                     if (t < 1f) h.postDelayed(this, 250)
                 }
             })
             vibrator = getSystemService(Vibrator::class.java)
             runCatching { vibrator?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 250, 250, 250, 1200), 0)) }
-            hinge = Hinge(this, this).also { it.start() }
-            h.postDelayed({ silence() }, 2 * 60_000L)
+            hinge?.stop(); left = LeftHalf(); hinge = Hinge(this, this).also { it.start() }
         }
     }
 
     /** Folding or unfolding is the hand saying it heard. */
+    override fun onAngle(angle: Float) { if (left.at(angle)) stop(addMinute = false) }
+    private var left = LeftHalf()
+
     override fun onFold(opened: Boolean, fast: Boolean) = stop(addMinute = false)
 
     /** After two minutes the sound ends; the timer stays at 0:00 until dismissed. */
     private fun silence() {
         h.removeCallbacksAndMessages(null)
-        runCatching { player?.stop(); player?.release() }; player = null
+        voice.stop()
         runCatching { vibrator?.cancel() }
         hinge?.stop(); hinge = null
         stopForeground(STOP_FOREGROUND_DETACH)
@@ -122,7 +123,7 @@ class TimerRing : Service(), Hinge.Listener {
 
     override fun onDestroy() {
         h.removeCallbacksAndMessages(null)
-        runCatching { player?.release() }
+        voice.stop()
         runCatching { vibrator?.cancel() }
         hinge?.stop()
         super.onDestroy()
@@ -130,6 +131,7 @@ class TimerRing : Service(), Hinge.Listener {
 
     companion object {
         const val CHANNEL = "timer-end"
+        const val CHANNEL_SEEN = "timer-on-screen"
         const val NOTE = 43
         const val RING = "com.cerniera.sveglia.TIMER_RING"
         const val STOP = "com.cerniera.sveglia.TIMER_STOP"

@@ -14,6 +14,10 @@ An alarm clock and bedside clock for the Galaxy Z Fold 8 Ultra, built on Cernier
   never changed, so its usual time is back the next time it is due.
 - **Bedside clock.** The time over the night sky, dimmed to the room by the light sensor, drifting a few
   pixels each minute against burn-in. Also available as Android's screen saver while charging.
+- **Half-folded (flex mode).** Stood like a small laptop, each screen keeps to the upright half and the flat half is
+  for the hand. The bedside clock rests dark until touched, when the next alarm and a timer rise there; a ringing
+  alarm lays two large keys there, Snooze at a touch and Stop pressed and held; Cronografo's dial stands above its
+  keys, lengths and laps; the screen saver gathers above the crease. In every other posture nothing changes.
 - **One forecast for the morning (Accordo).** The line at the ring, Mattina after it and Diurno by day all read
   Cielo's forecast for Cielo's place, in the words of Cielo's glance. Percentages and the source are in settings,
   under Diagnostics. Without Cielo, Sveglia fetches its own from Open-Meteo, and all three read that.

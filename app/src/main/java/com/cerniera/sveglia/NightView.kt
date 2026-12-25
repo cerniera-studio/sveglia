@@ -59,6 +59,10 @@ class NightView(ctx: Context) : View(ctx) {
     private var charging = false
     private var full = false
 
+    /** Flex mode: the whole scene closes up above the crease and the flat half rests dark. */
+    private val gather = Gather(this)
+    fun fold(top: Float, now: Boolean) = gather.to(top, now)
+
     init { contentDescription = "Clock" }
 
     private val battery = object : android.content.BroadcastReceiver() {
@@ -96,13 +100,16 @@ class NightView(ctx: Context) : View(ctx) {
     }
 
     override fun onDraw(c: Canvas) {
-        val w = width.toFloat(); val h = height.toFloat()
+        val w = width.toFloat(); val whole = height.toFloat()
+        val h = gather.height(whole)
         val now = System.currentTimeMillis()
         val t = (now - born) / 1000f
-        val crease = Hinge.unfolded(context) && w > h && (context as? android.app.Activity)?.isInMultiWindowMode != true
+        val crease = Hinge.unfolded(context) && w > whole && (context as? android.app.Activity)?.isInMultiWindowMode != true
         val alt = Daylight.altitude(now)
         val sun = Heavens.sun(Daylight.place, Instant.ofEpochMilli(now))
 
+        val half = h < whole
+        if (half) { c.save(); c.clipRect(0f, 0f, w, h) }
         // The ground: Quiet and Tide on the night's own dark; Sky on the real sky
         when (style) {
             Night.Style.SKY -> sky(c, w, h, alt, sun.azimuth, t)
@@ -111,8 +118,9 @@ class NightView(ctx: Context) : View(ctx) {
         if (style == Night.Style.TIDE) tide(c, w, h, t)
         if (countdown) dawnNear(c, w, h, now)
         if (moonOn && alt < Heavens.HORIZON) moon(c, w, h, now)
-        time(c, w, h, crease, now)
-        if (countdown) arc(c, w, h, crease, now)
+        time(c, w, whole, crease, now)
+        if (countdown) arc(c, w, whole, crease, now)
+        if (half) { c.restore(); p.shader = null; p.color = 0xFF050706.toInt(); c.drawRect(0f, h, w, whole, p) }
         if (moving()) postInvalidateDelayed(42)
     }
 
@@ -131,11 +139,20 @@ class NightView(ctx: Context) : View(ctx) {
         return blend(cols[i] or 0xFF000000.toInt(), cols[i + 1] or 0xFF000000.toInt(), k)
     }
 
+    private var skyTopNow = 0xFF0B0F0D.toInt()
+    private var skyLowNow = 0xFF0B0F0D.toInt()
+    /** Whisper is the owner's own choice of barely there; Soft and Clear are always readable. */
+    private val whisper = Night.floor(context) == 0
+    private fun print(y: Float, h: Float, ink: Int, alpha: Float, ratio: Double) =
+        if (whisper) withAlpha(ink, alpha) else Legible.on(blend(skyTopNow, skyLowNow, (y / h).coerceIn(0f, 1f)), ink, alpha, ratio)
+
     private fun sky(c: Canvas, w: Float, h: Float, alt: Double, az: Double, t: Float) {
         val a = alt.toFloat()
         // The bedside never glares: the sky is shown at a third of its brightness, then dimmed to the room
         val top = blend(0xFF050706.toInt(), skyAt(skyTop, a), 0.55f * dim)
         val low = blend(0xFF050706.toInt(), skyAt(skyLow, a), 0.55f * dim)
+        // Opaque first: a shader is drawn at its paint's own strength, and the last thing drawn left it faint
+        p.color = 0xFF000000.toInt(); skyTopNow = top; skyLowNow = low
         p.shader = LinearGradient(0f, 0f, 0f, h, top, low, Shader.TileMode.CLAMP)
         c.drawRect(0f, 0f, w, h, p)
         p.shader = null
@@ -168,6 +185,7 @@ class NightView(ctx: Context) : View(ctx) {
         val breath = if (charging && !full) sin(t / 4.2f * 2f * PI.toFloat()) else 0f
         val yy = y + context.px(3) * breath
         val sea = 0xFF6F8E8A.toInt()
+        p.color = 0xFF000000.toInt()
         p.shader = LinearGradient(0f, yy, 0f, h, withAlpha(sea, (0.10f + 0.03f * breath) * dim), withAlpha(sea, 0.02f * dim), Shader.TileMode.CLAMP)
         c.drawRect(0f, yy, w, h, p)
         p.shader = null
@@ -179,7 +197,7 @@ class NightView(ctx: Context) : View(ctx) {
 
     /** When this night's count began: when the clock was first shown for this alarm. */
     private fun countStart(ring: Long, now: Long): Long {
-        val prefs = context.getSharedPreferences("night", Context.MODE_PRIVATE)
+        val prefs = Kept.prefs(context, "night")
         val key = "start_$ring"
         val s = prefs.getLong(key, 0L)
         if (s in 1 until ring) return s
@@ -193,8 +211,13 @@ class NightView(ctx: Context) : View(ctx) {
         if (ring - now > 16 * 3_600_000L) return
         val start = countStart(ring, now)
         val f = ((now - start).toFloat() / (ring - start).coerceAtLeast(1)).coerceIn(0f, 1f)
-        val cy = if (crease) h * 0.46f else h * 0.62f
-        val r = min(w * 0.36f, if (crease) h * 0.2f else h * 0.22f)
+        // Half-folded, the night's arc rises out of the crease itself
+        val up = gather.foldOr(h)
+        val cy = gather.between(if (crease) h * 0.46f else h * 0.62f, up - context.px(18))
+        val full = gather.between(min(w * 0.36f, if (crease) h * 0.2f else h * 0.22f), min(w * 0.3f, up * 0.35f))
+        // Never through the words: on short, wide glass the arc gives way to them
+        val words = gather.between(h * (if (crease) 0.20f else 0.30f), up * 0.40f) + context.px(60)
+        val r = min(full, cy - words).coerceAtLeast(context.px(24).toFloat())
         val box = RectF(w / 2 - r, cy - r, w / 2 + r, cy + r)
         p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND
         p.strokeWidth = context.px(1).toFloat()
@@ -216,6 +239,7 @@ class NightView(ctx: Context) : View(ctx) {
         val k = (1f - (dawnAt - now) / (30 * 60_000f)).coerceIn(0f, 1f)
         if (k <= 0f) return
         val warm = Dawn.horizonAt(0.12f * k)
+        p.color = 0xFF000000.toInt()
         p.shader = LinearGradient(0f, h, 0f, h * (1f - 0.35f * k), withAlpha(warm, 0.5f * k * dim), withAlpha(warm, 0f), Shader.TileMode.CLAMP)
         c.drawRect(0f, h * 0.5f, w, h, p)
         p.shader = null
@@ -238,6 +262,7 @@ class NightView(ctx: Context) : View(ctx) {
         path.close()
         p.color = withAlpha(ink, 0.5f * dim); c.drawPath(path, p)
         // A faint halo, as a bright moon has
+        p.color = 0xFF000000.toInt()
         p.shader = RadialGradient(cx, cy, r * 4f, withAlpha(ink, 0.05f * dim * (1 - abs(1 - 2 * ph))), withAlpha(ink, 0f), Shader.TileMode.CLAMP)
         c.drawCircle(cx, cy, r * 4f, p); p.shader = null
     }
@@ -251,17 +276,18 @@ class NightView(ctx: Context) : View(ctx) {
         val m = (now - born) / 60_000f
         val dx = context.px(9) * sin(m / 11f * 2f * PI.toFloat())
         val dy = context.px(7) * sin(m / 7.3f * 2f * PI.toFloat() + 1f)
-        p.color = withAlpha(ink, 0.62f * dim * (1f - 0.22f * dusk))
-        p.typeface = Kit.display(context)
         p.textAlign = Paint.Align.CENTER
-        p.textSize = min(w * 0.30f, h * (if (crease) 0.14f else 0.24f))
-        val y = h * (if (crease) 0.20f else 0.30f) + dy
+        val up = gather.foldOr(h)
+        p.textSize = gather.between(min(w * 0.30f, h * (if (crease) 0.14f else 0.24f)), min(w * 0.30f, up * 0.35f))
+        val y = gather.between(h * (if (crease) 0.20f else 0.30f), up * 0.40f) + dy
+        p.typeface = Kit.display(context)
+        p.color = print(y, h, ink, 0.62f * dim * (1f - 0.22f * dusk), Legible.FIGURE)
         c.drawText(LocalTime.now().format(fmt), w / 2f + dx, y, p)
         if (caption.isNotEmpty()) {
             p.typeface = Kit.sans(context, 450)
             p.textSize = context.px(15).toFloat()
             p.letterSpacing = 0.06f
-            p.color = withAlpha(ink, 0.6f * dim * (1f - 0.22f * dusk))
+            p.color = print(y + context.px(42), h, ink, 0.6f * dim * (1f - 0.22f * dusk), Legible.PRINT)
             c.drawText(caption, w / 2f + dx, y + context.px(42), p)
             p.letterSpacing = 0f
         }
@@ -272,7 +298,7 @@ class NightView(ctx: Context) : View(ctx) {
 object Night {
     enum class Style { QUIET, SKY, TIDE }
 
-    private fun prefs(c: Context) = c.getSharedPreferences("sveglia", Context.MODE_PRIVATE)
+    private fun prefs(c: Context) = Kept.prefs(c, "sveglia")
     fun style(c: Context) = runCatching { Style.valueOf(prefs(c).getString("night_style", "QUIET")!!) }.getOrDefault(Style.QUIET)
     fun setStyle(c: Context, s: Style) = prefs(c).edit().putString("night_style", s.name).apply()
     fun countdown(c: Context) = prefs(c).getBoolean("night_countdown", true)

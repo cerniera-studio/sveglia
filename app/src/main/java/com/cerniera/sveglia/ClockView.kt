@@ -49,8 +49,15 @@ class ClockView(ctx: Context) : View(ctx) {
     var skyAt = 0L
         set(v) { field = v; invalidate() }
 
+    /** Flex mode: where the crease lies in the view; 0 in every other posture. */
+    var fold = 0f
+        set(v) { field = v; invalidate() }
+
     /** The time's ink as last drawn, so Mattina's page reads on the same sky. */
     var inkNow = 0xFFF6F1E6.toInt()
+        private set
+    /** The sky behind Mattina's page, for its words to be measured against. */
+    var skyNow = 0xFF0E1311.toInt()
         private set
 
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -76,9 +83,11 @@ class ClockView(ctx: Context) : View(ctx) {
         val wide = Hinge.unfolded(context)
         // The main screen turned: the crease across the middle is the horizon. Not in split screen
         // or a pop-up window: there the crease is at the window's edge, not across its middle.
-        val crease = wide && w > h && (context as? android.app.Activity)?.isInMultiWindowMode != true
-        val ground = if (crease) h / 2f else h
-        if (seeThrough) { drawTime(c, w, h, crease, 0f); return }
+        val crease = fold > 0f || wide && w > h && (context as? android.app.Activity)?.isInMultiWindowMode != true
+        val ground = if (fold > 0f) fold else if (crease) h / 2f else h
+        if (seeThrough) { drawTime(c, w, h, crease) { SOLCO }; return }
+        // Opaque first: a shader is drawn at its paint's own strength, and the last word drawn left it faint
+        p.color = 0xFF000000.toInt()
         p.shader = LinearGradient(0f, 0f, 0f, ground, top, horizon, Shader.TileMode.CLAMP)
         c.drawRect(0f, 0f, w, ground, p)
         p.shader = null
@@ -104,6 +113,7 @@ class ClockView(ctx: Context) : View(ctx) {
                 val breath = if (breathing) 1f + 0.08f * sin((System.currentTimeMillis() - startedAt) / 900.0).toFloat() else 1f
                 val glowR = r * (3.2f + 1.6f * dawn) * breath
                 val sunC = blend(0xFFB8141E.toInt(), 0xFFFFF4E0.toInt(), e)
+                p.color = 0xFF000000.toInt()
                 p.shader = RadialGradient(cx, cy, glowR, withAlpha(sunC, 0.55f * dawn * twilight), withAlpha(sunC, 0f), Shader.TileMode.CLAMP)
                 c.drawCircle(cx, cy, glowR, p)
                 p.shader = null
@@ -133,22 +143,25 @@ class ClockView(ctx: Context) : View(ctx) {
         }
 
         if (!showTime) return
-        drawTime(c, w, h, crease, luminance(top))
+        drawTime(c, w, h, crease) { y -> blend(top, horizon, (y / ground).coerceIn(0f, 1f)) }
     }
 
     /** The time and its line. Over Solco (see-through) the ground is always dark, so the ink is ivory. */
-    private fun drawTime(c: Canvas, w: Float, h: Float, crease: Boolean, lum: Float) {
+    private fun drawTime(c: Canvas, w: Float, h: Float, crease: Boolean, sky: (Float) -> Int) {
         if (!showTime) return
         // The time, in a colour that reads on whatever the sky has become
         // Wind-down (14 Nov 2026): at night the bedside clock follows the real dusk. From sunset the
         // time warms from ivory towards ember and dims a little, fully so once the sun is 12° down.
         val dusk = if (dawn == 0f && skyAt == 0L) Daylight.dusk(System.currentTimeMillis()) else 0f
-        val ink = if (lum > 0.45f) 0xFF1D1B19.toInt() else blend(0xFFF6F1E6.toInt(), 0xFFE3A05E.toInt(), 0.75f * dusk)
-        inkNow = ink
+        val line = h * (if (crease) 0.20f else 0.30f)
+        // One ink for the time and its line, chosen where the smaller of them stands
+        val base = Legible.ink(sky(line + context.px(50)))
+        val ink = if (base == Legible.IRON) base else blend(base, 0xFFE3A05E.toInt(), 0.75f * dusk)
+        inkNow = ink; skyNow = sky(line + context.px(120))
         val drift = ((System.currentTimeMillis() - startedAt) / 60_000L).toInt()
         val dx = context.px(((drift * 7) % 17) - 8).toFloat()
         val dy = context.px(((drift * 5) % 13) - 6).toFloat()
-        p.color = withAlpha(ink, (if (dawn == 0f) 0.62f else 0.92f) * dim * (1f - 0.22f * dusk))
+        p.color = Legible.on(sky(line), ink, (if (dawn == 0f) 0.62f else 0.92f) * dim * (1f - 0.22f * dusk), Legible.FIGURE)
         p.typeface = Kit.display(context)
         p.textAlign = Paint.Align.CENTER
         // Over Solco's grain and glow, a soft shadow keeps the time clear of whatever lies behind it
@@ -161,7 +174,7 @@ class ClockView(ctx: Context) : View(ctx) {
             p.typeface = Kit.sans(context, 450)
             p.textSize = context.px(15).toFloat()
             p.letterSpacing = 0.06f
-            p.color = withAlpha(ink, 0.6f * dim * (1f - 0.22f * dusk))
+            p.color = Legible.on(sky(line + context.px(50)), ink, (if (dawn == 0f) 0.6f else 0.82f) * dim * (1f - 0.22f * dusk), Legible.PRINT)
             // The event over the sky when one line won't hold both; then smaller, never cut off
             val room = w - context.px(40)
             val lines = inTwo(caption, p, room)
@@ -171,9 +184,9 @@ class ClockView(ctx: Context) : View(ctx) {
         }
     }
 
-    private fun luminance(c: Int): Float {
-        val r = (c shr 16 and 255) / 255f; val g = (c shr 8 and 255) / 255f; val b = (c and 255) / 255f
-        return 0.2126f * r + 0.7152f * g + 0.0722f * b
+    private companion object {
+        /** What Solco draws behind the time: always a dark ground. */
+        const val SOLCO = 0xFF0E1311.toInt()
     }
 }
 

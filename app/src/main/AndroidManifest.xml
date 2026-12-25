@@ -57,6 +57,7 @@
         <!-- The wake screen: over the lock screen, and it stays put when the phone folds so the fold can stop it -->
         <activity
             android:name=".WakeActivity"
+            android:directBootAware="true"
             android:exported="false"
             android:excludeFromRecents="true"
             android:launchMode="singleInstance"
@@ -70,6 +71,7 @@
 
         <service
             android:name=".RingService"
+            android:directBootAware="true"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
@@ -106,11 +108,13 @@
             </intent-filter>
         </activity-alias>
 
-        <receiver android:name=".AlarmReceiver" android:exported="false" />
+        <!-- directBootAware (25 Dec 2026): alarms and timers ring even if the phone restarted itself and hasn't been unlocked -->
+        <receiver android:name=".AlarmReceiver" android:exported="false" android:directBootAware="true" />
 
         <!-- Cronografo (23 Nov 2026): timers and the stopwatch. Other apps and assistants hand a timer over with SET_TIMER -->
         <activity
             android:name=".CronografoActivity"
+            android:directBootAware="true"
             android:exported="true"
             android:label="Cronografo"
             android:launchMode="singleTop"
@@ -126,15 +130,17 @@
             </intent-filter>
         </activity>
 
-        <receiver android:name=".TimerReceiver" android:exported="false" />
+        <receiver android:name=".TimerReceiver" android:exported="false" android:directBootAware="true" />
 
         <service
             android:name=".TimerRing"
+            android:directBootAware="true"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
-        <receiver android:name=".BootReceiver" android:exported="true">
+        <receiver android:name=".BootReceiver" android:exported="true" android:directBootAware="true">
             <intent-filter>
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />

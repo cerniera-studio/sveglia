@@ -8,8 +8,6 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.media.AudioAttributes
-import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Handler
@@ -27,7 +25,7 @@ import com.cerniera.kit.Crash
  */
 class RingService : Service() {
     private val h = Handler(Looper.getMainLooper())
-    private var player: MediaPlayer? = null
+    private val voice by lazy { Voice(this, "Alarm sound") }
     private var vibrator: Vibrator? = null
 
     override fun onBind(i: Intent?): IBinder? = null
@@ -35,43 +33,60 @@ class RingService : Service() {
     override fun onStartCommand(i: Intent?, flags: Int, startId: Int): Int {
         val id = i?.getIntExtra("id", -1) ?: -1
         when (i?.action) {
-            AlarmReceiver.DAWN -> { foreground(id); dawn(id) }
-            AlarmReceiver.RING -> { foreground(id); ring(id) }
-            PREVIEW -> { foreground(-1); preview() }
+            // An alarm already sounding is never put back to a dawn: the other one rings at its own time without one
+            AlarmReceiver.DAWN -> if (Live.phase == Live.Phase.RING) foreground(Live.id, true) else { foreground(id, false); dawn(id) }
+            AlarmReceiver.RING -> { foreground(id, true); ring(id) }
+            // Never over a real one
+            PREVIEW -> if (Live.id >= 0 && (Live.phase == Live.Phase.RING || Live.phase == Live.Phase.DAWN)) foreground(Live.id, Live.phase == Live.Phase.RING) else { foreground(-1, false); preview() }
             STOP -> stop(snooze = false)
             SNOOZE -> stop(snooze = true)
             QUIET -> quiet()
+            SEEN -> if (Live.phase == Live.Phase.DAWN || Live.phase == Live.Phase.RING) note(Live.id, Live.phase == Live.Phase.RING, open = false) else stopSelf()
             else -> stopSelf()
         }
         return START_NOT_STICKY
     }
 
-    private fun foreground(id: Int) {
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Alarms", NotificationManager.IMPORTANCE_HIGH).apply {
-            setSound(null, null); enableVibration(false); description = "The alarm while it rings"
-        })
-        val wake = PendingIntent.getActivity(this, 0, Intent(this, WakeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION), PendingIntent.FLAG_IMMUTABLE)
-        fun act(label: String, action: String) = Notification.Action.Builder(null, label,
-            PendingIntent.getService(this, action.hashCode(), Intent(this, RingService::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE)).build()
-        val a = Alarms.get(this, id)
-        val n = Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle(a?.label?.takeIf { it.isNotBlank() } ?: "Sveglia")
-            .setContentText(if (Live.phase == Live.Phase.RING) "Fold or unfold the phone to stop" else "Dawn is rising")
-            .setCategory(Notification.CATEGORY_ALARM)
-            .setFullScreenIntent(wake, true)
-            .setContentIntent(wake)
-            .setOngoing(true)
-            .addAction(act("Snooze", SNOOZE))
-            .addAction(act("Stop", STOP))
-            .build()
-        runCatching { startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK) }
-            .onFailure { Crash.save(this, "Sveglia", "startForeground", it) }
+    private fun foreground(id: Int, ringing: Boolean) {
+        note(id, ringing)
         // The full-screen intent only opens the wake screen by itself when the phone is locked or the
         // screen is off; while it is in use Android shows a heads-up instead. Opening it from here
         // is what puts it on screen then, and Android allows that only with "Appear on top".
         openWake()
+    }
+
+    /**
+     * The notification; while the wake screen is showing, on a quiet channel, with no card over the time.
+     * [open] lets it open that screen over the lock screen; not when the screen has just been left.
+     */
+    private fun note(id: Int, ringing: Boolean, open: Boolean = true) {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Alarms", NotificationManager.IMPORTANCE_HIGH).apply {
+            setSound(null, null); enableVibration(false); description = "The alarm while it rings"
+        })
+        nm.createNotificationChannel(NotificationChannel(CHANNEL_SEEN, "Alarm on screen", NotificationManager.IMPORTANCE_LOW).apply {
+            setSound(null, null); enableVibration(false); description = "The alarm while its own screen is showing"
+        })
+        val seen = Live.watched
+        val wake = PendingIntent.getActivity(this, 0, Intent(this, WakeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION), PendingIntent.FLAG_IMMUTABLE)
+        fun act(label: String, action: String) = Notification.Action.Builder(null, label,
+            PendingIntent.getService(this, action.hashCode(), Intent(this, RingService::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE)).build()
+        val a = Alarms.get(this, id)
+        val n = Notification.Builder(this, if (seen) CHANNEL_SEEN else CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle(a?.label?.takeIf { it.isNotBlank() } ?: "Sveglia")
+            .setContentText(if (ringing) "Fold or unfold the phone to stop" else "Dawn is rising")
+            .setCategory(Notification.CATEGORY_ALARM)
+            .apply { if (!seen && open) setFullScreenIntent(wake, true) }
+            .setContentIntent(wake)
+            .setOngoing(true)
+            .apply {
+                // There is nothing to snooze until it rings
+                if (ringing) { addAction(act("Snooze", SNOOZE)); addAction(act("Stop", STOP)) } else addAction(act("Skip the alarm", STOP))
+            }
+            .build()
+        runCatching { startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK) }
+            .onFailure { Crash.save(this, "Sveglia", "startForeground", it) }
     }
 
     private fun openWake() {
@@ -98,13 +113,31 @@ class RingService : Service() {
     }
 
     private fun ring(id: Int) {
-        if (Live.phase != Live.Phase.DAWN || Live.id != id) Live.begin(Live.Phase.RING, id, System.currentTimeMillis(), System.currentTimeMillis())
+        // Another alarm still sounding is done with when this one starts. A preview's own timers go too, or
+        // they would stop a real alarm that came due in the middle of it
+        if (Live.phase == Live.Phase.RING && Live.id >= 0 && Live.id != id) Alarms.rang(this, Live.id, Live.ringAt)
+        hush()
+        val now = System.currentTimeMillis()
+        // Brought back after being cut short, it keeps the time it first rang
+        val at = Alarms.owed(this)?.takeIf { it.first == id }?.second ?: now
+        if (Live.phase != Live.Phase.DAWN || Live.id != id) Live.begin(Live.Phase.RING, id, at, at)
         Live.phase = Live.Phase.RING
+        // Whatever comes next is set now, not when this one is stopped: the next may be minutes away
+        Alarms.schedule(this)
+        val watch = object : Runnable { override fun run() { Alarms.insure(this@RingService, id, Live.ringAt); h.postDelayed(this, 60_000) } }
+        watch.run()
         openWake()
         morning(fetch = Live.forecast == null)
         Live.changed()
         sound(Alarms.get(this, id)?.sound)
-        h.postDelayed({ stop(snooze = false) }, 15 * 60_000L)
+        h.postDelayed({ stop(snooze = false) }, Alarms.RING_MS)
+    }
+
+    /** Silence, and nothing left waiting to happen. */
+    private fun hush() {
+        h.removeCallbacksAndMessages(null)
+        voice.stop()
+        runCatching { vibrator?.cancel() }; vibrator = null
     }
 
     /**
@@ -141,6 +174,7 @@ class RingService : Service() {
 
     /** A thirty-second dawn and ten seconds of sound, from the app, to see and hear it. */
     private fun preview() {
+        hush()
         val now = System.currentTimeMillis()
         Live.begin(Live.Phase.DAWN, -1, now, now + 30_000)
         morning(fetch = true)
@@ -150,26 +184,17 @@ class RingService : Service() {
     }
 
     private fun sound(uri: String?) {
-        if (player != null) return
-        val u = uri?.let(Uri::parse) ?: RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM)
-            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-        player = runCatching {
-            MediaPlayer().apply {
-                setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
-                setDataSource(this@RingService, u)
-                isLooping = true
-                setVolume(0.03f, 0.03f)
-                prepare(); start()
-            }
-        }.onFailure { Crash.save(this, "Sveglia", "Alarm sound", it) }.getOrNull()
+        // The one chosen; else the phone's own alarm; and always, at the last, one of Sveglia's
+        val phone = runCatching { RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM) }.getOrNull()
+        voice.play(listOf(uri?.let(Uri::parse) ?: phone, Uri.parse(Sounds.default(this)), phone), 0.03f)
         // Swell from a whisper to full over a minute
         val start = System.currentTimeMillis()
         h.post(object : Runnable {
             override fun run() {
-                val p = player ?: return
+                if (!voice.sounding) return
                 val t = ((System.currentTimeMillis() - start) / 60_000f).coerceIn(0f, 1f)
                 val v = 0.03f + 0.97f * t * t
-                runCatching { p.setVolume(v, v) }
+                voice.volume(v)
                 if (t < 1f) h.postDelayed(this, 500)
             }
         })
@@ -186,12 +211,12 @@ class RingService : Service() {
     }
 
     private fun stop(snooze: Boolean) {
+        // Closed in the middle of a ring and not yet back: the one still owed is the one meant
+        if (Live.phase == Live.Phase.IDLE) Alarms.owed(this)?.let { (id, at) -> Live.id = id; Live.ringAt = at }
         val id = Live.id
-        h.removeCallbacksAndMessages(null)
-        runCatching { player?.stop(); player?.release() }
-        player = null
-        runCatching { vibrator?.cancel() }
-        if (id >= 0) { if (snooze) Alarms.snooze(this, id) else Alarms.rang(this, id, Live.ringAt) }
+        hush()
+        if (id >= 0) Alarms.safe(this)
+        if (id >= 0) { if (snooze) Alarms.snooze(this, id, ringAt = Live.ringAt) else Alarms.rang(this, id, Live.ringAt) }
         // Mattina: a stopped alarm (not a snooze, not a skipped dawn) leaves the morning on screen
         // Fold Widgets' Momento: the morning has begun, so it gives the day's first things (12 Dec 2026)
         if (!snooze && Live.phase == Live.Phase.RING) runCatching {
@@ -223,9 +248,7 @@ class RingService : Service() {
     }
 
     override fun onDestroy() {
-        h.removeCallbacksAndMessages(null)
-        runCatching { player?.release() }
-        runCatching { vibrator?.cancel() }
+        hush()
         super.onDestroy()
     }
 
@@ -237,6 +260,8 @@ class RingService : Service() {
          */
         @Volatile var launchBounds: android.graphics.Rect? = null
         const val CHANNEL = "alarm"
+        const val CHANNEL_SEEN = "alarm-on-screen"
+        const val SEEN = "com.cerniera.sveglia.SEEN"
         const val STOP = "com.cerniera.sveglia.STOP"
         const val SNOOZE = "com.cerniera.sveglia.SNOOZE"
         const val QUIET = "com.cerniera.sveglia.QUIET"
@@ -255,6 +280,8 @@ object Live {
     const val MATTINA_MS = 3 * 60_000L
 
     @Volatile var phase = Phase.IDLE
+    /** The wake screen is showing. */
+    @Volatile var watched = false
     @Volatile var id = -1
     @Volatile var dawnStart = 0L
     @Volatile var ringAt = 0L

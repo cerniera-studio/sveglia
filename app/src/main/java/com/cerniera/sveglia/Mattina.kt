@@ -119,7 +119,7 @@ object Mattina {
         Light(d.sunrise?.atZone(now.zone), d.sunset?.atZone(now.zone), d.goldenEveningStart?.atZone(now.zone))
     }.getOrNull()
 
-    private fun prefs(c: Context) = c.getSharedPreferences("morning", Context.MODE_PRIVATE)
+    private fun prefs(c: Context) = Kept.sealed(c, "morning")
     fun enabled(c: Context) = prefs(c).getBoolean("mattina", true)
     fun setEnabled(c: Context, on: Boolean) = prefs(c).edit().putBoolean("mattina", on).apply()
 

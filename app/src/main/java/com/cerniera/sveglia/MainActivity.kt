@@ -50,6 +50,23 @@ class MainActivity : Activity() {
     private lateinit var panes: Panes
     /** The window the page was last drawn for, to tell a fold or a turn from a taskbar's few dp. */
     private var drawnFor: Configuration? = null
+    /** A report from the last run is on screen, and nothing is drawn over it until it has been read. */
+    private var reporting = false
+    /** The line that counts down to the next alarm, and the alarm it counts to, kept true while the page is open. */
+    private var counting: android.widget.TextView? = null
+    private var countingTo: Any? = null
+    private val minute = object : Runnable {
+        override fun run() {
+            if (editing == null && !reporting) {
+                val now = Alarm.now(); val next = Alarms.next(this@MainActivity, now)
+                if (key(next, now) != countingTo) render() else counting?.text = countdown(next, now)
+            }
+            window.decorView.postDelayed(this, 60_000 - System.currentTimeMillis() % 60_000 + 50)
+        }
+    }
+    private fun key(n: Alarms.Next?, now: java.time.ZonedDateTime) = listOf(n?.id, n?.ring, n?.snooze, now.toLocalDate())
+    private fun countdown(n: Alarms.Next?, now: java.time.ZonedDateTime) =
+        n?.let { Alarm.until(now, it.ring) + (it.dawnStart?.let { d -> " · dawn from %02d:%02d".format(d.hour, d.minute) } ?: "") } ?: "No alarms set"
     private var pickedSound: ((String?) -> Unit)? = null
     /** Last night as a line for the Morning settings, read in the background on each return. */
     private var lastNight: String? = null
@@ -58,11 +75,12 @@ class MainActivity : Activity() {
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
-        if (Crash.show(this, "Sveglia")) return
+        if (Crash.show(this, "Sveglia")) { reporting = true; return }
         Kit.follow(this)
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         drawnFor = Configuration(resources.configuration)
+        Flex.forTests(this)
         render()
         // Back after Android cleared Sveglia from memory: the open sheet first, and nothing opened twice
         if (saved != null) {
@@ -79,6 +97,23 @@ class MainActivity : Activity() {
                         ?.takeIf { it.size == 4 }?.let { android.graphics.Rect(it[0], it[1], it[2], it[3]) }
                 startForegroundService(Intent(this, RingService::class.java).setAction(RingService.PREVIEW))
             }
+            // Tests only, debug builds: the next alarm rings now, by the road a real one takes
+            "ring" -> if (Flex.debuggable(this)) Alarms.next(this)?.let { startForegroundService(Intent(this, RingService::class.java).setAction(AlarmReceiver.RING).putExtra("id", it.id)) }
+            // Tests only, debug builds: hands every word on the page another face, as the Fold was seen to do,
+            // and writes down how many still wear it once the page has been drawn again
+            "faces" -> if (Flex.debuggable(this)) window.decorView.postDelayed({
+                val words = mutableListOf<android.widget.TextView>()
+                fun walk(v: View) { if (v is android.widget.TextView) words += v; if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i)) }
+                walk(findViewById(android.R.id.content)); words.retainAll { it.isShown }
+                words.forEach { it.paint.typeface = android.graphics.Typeface.DEFAULT; it.invalidate() }
+                fun wrong() = words.count { it.paint.typeface === android.graphics.Typeface.DEFAULT }
+                val before = wrong()
+                window.decorView.postDelayed({
+                    // Off the glass a word isn't drawn, so it is put right when it next is: scroll it all past
+                    words.forEach { it.requestLayout() }
+                    window.decorView.postDelayed({ java.io.File(filesDir, "faces.txt").writeText("${words.size} $before ${wrong()}") }, 600)
+                }, 600)
+            }, 1500)
             // Tests: the next alarm's one-day exemption
             "deroga" -> Alarms.next(this)?.let { derogate(it.id) }
             "bedside" -> {
@@ -101,12 +136,18 @@ class MainActivity : Activity() {
 
     /** Coming back from a picker leaves an open sheet as it was. */
     override fun onResume() {
-        super.onResume(); Alarms.schedule(this); if (editing == null) render()
+        // The bedside clock keeps to the dark; back here the phone's own light or dark setting holds
+        super.onResume(); Kit.follow(this); Alarms.schedule(this)
+        if (reporting) return
+        if (editing == null) render()
+        window.decorView.removeCallbacks(minute); minute.run()
         // While Sveglia is open, the sky follows the phone (never in the background)
         Daylight.follow(this) { moved -> if (moved && editing == null) render() }
         readSleep()
         readForecast()
     }
+
+    override fun onPause() { window.decorView.removeCallbacks(minute); super.onPause() }
 
     /** Brings the forecast up to date for the settings, and redraws if it moved. */
     private fun readForecast() {
@@ -137,12 +178,18 @@ class MainActivity : Activity() {
         if (requestCode == ASK_CALENDAR && editing == null) render()
     }
 
-    override fun onConfigurationChanged(c: Configuration) { 
+    override fun onConfigurationChanged(c: Configuration) {
         super.onConfigurationChanged(c); Kit.follow(this)
+        if (reporting) return
         val was = drawnFor; drawnFor = Configuration(c)
         val open = editing?.takeIf { !it.closing }
-        if (open != null && sameWindow(was, c)) return
-        // Drawing the page again takes an open sheet with it, so it is put back just as it was
+        // Only a taskbar came or went: the page follows that by itself, and isn't drawn again
+        if (sameWindow(was, c) && (open != null || panes.wide == (c.screenWidthDp > c.screenHeightDp || c.smallestScreenWidthDp >= 600))) return
+        again(open)
+    }
+
+    /** Draws the page again. That takes an open sheet with it, so it is put back just as it was. */
+    private fun again(open: Sheet?) {
         val alarm = drafting.takeIf { open != null }?.also { it.place.note(this, open!!) }
         val roll = rolling.takeIf { open != null }
         editing = null; drafting = null; rolling = null
@@ -153,7 +200,9 @@ class MainActivity : Activity() {
     }
 
     private fun render() {
-        window.statusBarColor = Kit.GROUND; window.navigationBarColor = Kit.GROUND
+        if (reporting) return
+        val at = findViewById<View>(com.cerniera.kit.R.id.kit_screen)?.scrollY ?: 0
+        window.statusBarColor = Kit.GROUND; window.navigationBarColor = Kit.GROUND; Legible.bars(this, Kit.dark)
         val s = Screen(this, "Sveglia", "Cerniera · Alarm")
         panes = Panes(this, s)
         val now = Alarm.now()
@@ -181,8 +230,8 @@ class MainActivity : Activity() {
             else -> "NEXT"
         }, 11f, Kit.CHAMPAGNE, 500).apply { letterSpacing = 0.22f })
         words.addView(text(next?.let { "%02d:%02d".format(it.ring.hour, it.ring.minute) } ?: "—", 56f, if (rolled) Kit.CHAMPAGNE else Kit.INK, displayFace = true))
-        words.addView(text(next?.let { Alarm.until(now, it.ring) + (it.dawnStart?.let { d -> " · dawn from %02d:%02d".format(d.hour, d.minute) } ?: "") } ?: "No alarms set",
-            14f, Kit.MUTED).apply { tag = SECONDARY })
+        countingTo = key(next, now)
+        words.addView(text(countdown(next, now), 14f, Kit.MUTED).apply { tag = SECONDARY }.also { counting = it })
         // The way in: says what it would change, or what is already changed. The whole card opens it too
         var rollBtn: View? = null
         val target = exempt?.first?.id ?: next?.takeIf { !it.snooze }?.id
@@ -201,7 +250,7 @@ class MainActivity : Activity() {
                 background = android.graphics.drawable.InsetDrawable(rounded(if (exempt != null) com.cerniera.kit.withAlpha(Kit.CHAMPAGNE, 0.12f) else 0, px(18).toFloat(),
                     if (exempt != null) com.cerniera.kit.withAlpha(Kit.CHAMPAGNE, 0.5f) else Kit.HAIRLINE, px(1)), 0, px(6), 0, px(6))
                 // After the background, which brings its own padding
-                setPadding(px(16), px(6), px(16), px(6))
+                setPadding(px(14), px(12), px(14), px(12))
                 isClickable = true; pressable()
                 setOnClickListener { derogate(target) }
             }
@@ -210,7 +259,7 @@ class MainActivity : Activity() {
         next?.takeIf { !it.snooze }?.let { n -> hero.setOnClickListener { derogate(n.id) } }
         hero.addView(words, LinearLayout.LayoutParams(0, -2, 1f))
         hero.addView(ClockView(this).apply { dawn = 0.55f; showTime = false; skyAt = next?.ring?.toInstant()?.toEpochMilli() ?: 0L; background = rounded(0, px(18).toFloat()); clipToOutline = true; outlineProvider = android.view.ViewOutlineProvider.BACKGROUND },
-            LinearLayout.LayoutParams(px(88), px(116)))
+            LinearLayout.LayoutParams(px(if (resources.configuration.screenWidthDp < 360) 64 else 88), px(116)).apply { marginStart = px(8) })
         panes.add(hero, px(22))
 
         val addBtn = primary("Add an alarm", filled = list.isEmpty()) { edit(null) }
@@ -239,6 +288,7 @@ class MainActivity : Activity() {
             "The rain" to "The line at the ring, Mattina and Diurno read one forecast, Cielo's, for Cielo's place, so they say the same thing. The percentages and the source are under Diagnostics.",
             "Last night's sleep" to "Mattina can show last night from Samsung Health, read through Health Connect on the phone and sent nowhere. Samsung's sleep score isn't shared with Health Connect, so Sveglia shows the hours and the deep sleep. The row appears once your watch has synced; if that happens while Mattina is open, it is added then.",
             "The fold" to "The sun rises out of the hinge: from the foot of the cover screen, or up the crease when open. Folding or unfolding the phone stops the alarm, because the hand that moves the hinge is awake.",
+            "Half-folded" to "Stood like a small laptop, the bedside clock keeps to the upright half and the flat half rests dark. Touch it and the next alarm and a timer rise there, then sink away. When the alarm rings, two large keys lie on the flat half: touch Snooze, or press and hold Stop.",
         )), px(22))
 
         // Permissions, only when something is missing (Giulietta)
@@ -256,13 +306,18 @@ class MainActivity : Activity() {
         if (!Settings.canDrawOverlays(this)) missing += Row(this, "Allow Sveglia to appear on top", "So the alarm screen opens by itself when the time comes, even while you're using the phone", endValue("›", Kit.WARN)) {
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
         }
-        if (missing.isNotEmpty()) {
+        fun access() {
+            if (missing.isEmpty()) return
             s.section("Access", Tier.ACCESS)
             s.add(Card(this).apply { missing.forEach { row(it) } })
         }
+        // On the turned cover there is height for one or the other. The alarms are what the page is for, not a
+        // setting, so there they come first; the settings keep the family's order, Access before the rest
+        val short = panes.wide && resources.configuration.screenHeightDp < 480 && list.isNotEmpty()
+        if (!short) access()
 
         // The alarms
-        s.section("Alarms", Tier.APP)
+        if (short) s.section("Alarms") else s.section("Alarms", Tier.APP)
         var firstAlarm: Row? = null
         if (list.isNotEmpty()) {
             val c = Card(this)
@@ -279,6 +334,7 @@ class MainActivity : Activity() {
             }
             s.add(c)
         }
+        if (short) access()
 
         // Cronografo, Sveglia's second face: timers and the stopwatch (23 Nov 2026)
         s.section("Cronografo", Tier.APP)
@@ -364,6 +420,7 @@ class MainActivity : Activity() {
         }
 
         setContentView(root)
+        keepPlace(at)
         panes.record(root, mapOf("next" to hero, "add" to addBtn, "first-alarm" to firstAlarm, "roll" to rollBtn))
     }
 
@@ -448,11 +505,12 @@ class MainActivity : Activity() {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             "MTWTFSS".forEachIndexed { i, ch ->
                 val day = i + 1
-                val v = text(ch.toString(), 14f, Kit.INK, 500).apply { gravity = Gravity.CENTER; isClickable = true; pressable() }
-                fun paint() { val on = day in days; v.setTextColor(if (on) Kit.GROUND else Kit.INK); v.background = rounded(if (on) Kit.CHAMPAGNE else Kit.RAISED, 100f) }
+                val v = text(ch.toString(), 14f, Kit.INK, 500).apply { gravity = Gravity.CENTER; isClickable = true; pressable()
+                    contentDescription = java.time.DayOfWeek.of(day).getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.UK) }
+                fun paint() { val on = day in days; v.isSelected = on; v.stateDescription = if (on) "Rings" else "Doesn't ring"; v.setTextColor(if (on) Kit.GROUND else Kit.INK); v.background = rounded(if (on) Kit.CHAMPAGNE else Kit.RAISED, 100f) }
                 paint()
                 v.setOnClickListener { if (day in days) days -= day else days += day; paint(); describe() }
-                row.addView(v, LinearLayout.LayoutParams(0, px(40), 1f).apply { if (i > 0) marginStart = px(6) })
+                row.addView(v, LinearLayout.LayoutParams(0, px(48), 1f).apply { if (i > 0) marginStart = px(6) })
             }
             describe()
             sh.body.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(16) })
@@ -535,9 +593,14 @@ class MainActivity : Activity() {
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
         @Suppress("DEPRECATION") super.onActivityResult(req, res, data)
         if (req == ASK_SLEEP) { lastNight = null; if (editing == null) render(); readSleep(); return }
-        if (req != 7 || res != RESULT_OK) return
-        @Suppress("DEPRECATION") val uri = data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
-        pickedSound?.invoke(uri?.toString())
+        if (req != 7) return
+        if (res == RESULT_OK) {
+            @Suppress("DEPRECATION") val uri = data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            pickedSound?.invoke(uri?.toString())
+        }
+        // The list names the sound that was picked; nothing picked, it goes back to the one that will ring
+        drafting?.fromPhone = false
+        editing?.takeIf { !it.closing }?.let { again(it) }
     }
 }
 
@@ -553,3 +616,14 @@ fun android.content.Context.folded(title: String, sub: String, notes: List<Pair<
             body.addView(ctx.text(words, 13.5f, Kit.MUTED, 400), android.widget.LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.px(3) })
         }
     }
+
+/** After a page is drawn again it stands where it was scrolled to, before it is first seen. */
+fun Activity.keepPlace(at: Int) {
+    val s = findViewById<View>(com.cerniera.kit.R.id.kit_screen) as? android.widget.ScrollView ?: return
+    if (at <= 0) return
+    s.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+        override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
+            s.removeOnLayoutChangeListener(this); s.scrollTo(0, at)
+        }
+    })
+}

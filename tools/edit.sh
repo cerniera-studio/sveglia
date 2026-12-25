@@ -22,7 +22,7 @@ unfold() { adb shell wm density 280; adb shell wm size 1503x1568; sleep 6; adb e
 forget() { adb shell input keyevent HOME; sleep 2; adb shell am kill $PKG; sleep 2; echo "after am kill: $(adb shell pidof $PKG)"; }
 
 adb shell am force-stop $PKG
-adb shell run-as $PKG cp shared_prefs/sveglia.xml files/edit-before.xml
+adb shell run-as $PKG cp /data/user_de/0/$PKG/shared_prefs/sveglia.xml files/edit-before.xml
 adb shell settings put system accelerometer_rotation 0; turn 0
 
 # ---- 1. Down is earlier
@@ -45,7 +45,7 @@ forget; adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 5
 dump; has Save && say "::notice::Edit: the sheet is open after Android cleared Sveglia" || say "::error::Edit: the open alarm sheet was lost when Android cleared Sveglia from memory"
 adb exec-out screencap -p > shot-edit-back.png
 tap Save; sleep 2
-adb shell run-as $PKG cat shared_prefs/sveglia.xml | sed 's/&quot;/"/g' | python3 -c "
+adb shell run-as $PKG cat /data/user_de/0/$PKG/shared_prefs/sveglia.xml | sed 's/&quot;/"/g' | python3 -c "
 import sys,re,json
 m=re.search(r'name=\"alarms\">(.*?)</string>', sys.stdin.read(), re.S); l=json.loads(m.group(1)) if m else []
 a=max(l, key=lambda x:x['id']) if l else {}
@@ -100,6 +100,6 @@ done
 adb shell wm size reset; adb shell wm density reset; adb shell pm enable "$LAUNCHER" >/dev/null 2>&1; sleep 5
 
 adb shell am force-stop $PKG
-adb shell run-as $PKG cp files/edit-before.xml shared_prefs/sveglia.xml
-adb shell run-as $PKG rm -f files/edit-before.xml shared_prefs/cronografo.xml
+adb shell run-as $PKG cp files/edit-before.xml /data/user_de/0/$PKG/shared_prefs/sveglia.xml
+adb shell run-as $PKG rm -f files/edit-before.xml /data/user_de/0/$PKG/shared_prefs/cronografo.xml
 adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 3

@@ -50,6 +50,10 @@ class DiurnoView(ctx: Context) : View(ctx) {
     private val champagne = Kit.Fixed.CHAMPAGNE
     private val rosso = Kit.Fixed.ROSSO
 
+    /** Flex mode: the day stands on a horizon just above the crease, and the flat half rests dark. */
+    private val gather = Gather(this)
+    fun fold(top: Float, now: Boolean) = gather.to(top, now)
+
     init { contentDescription = "Clock" }
 
     private val tick = object : Runnable {
@@ -63,14 +67,16 @@ class DiurnoView(ctx: Context) : View(ctx) {
         Hinge.unfolded(context) && w > h && (context as? android.app.Activity)?.isInMultiWindowMode != true
 
     override fun onDraw(c: Canvas) {
-        val w = width.toFloat(); val h = height.toFloat()
-        if (w <= 0f || h <= 0f) return
+        val w = width.toFloat(); val whole = height.toFloat()
+        if (w <= 0f || whole <= 0f) return
+        val h = gather.height(whole)
         val now = System.currentTimeMillis()
         val zNow = Alarm.now()
-        val folded = crease(w, h)
-        val horizon = if (folded) h / 2f else h * 0.66f
-        val timeSize = if (folded) min(w * 0.16f, h * 0.11f) else min(w * 0.24f, h * 0.12f)
-        val timeY = if (folded) h * 0.13f else h * 0.16f
+        val folded = crease(w, whole)
+        val up = gather.foldOr(whole)
+        val horizon = gather.between(if (folded) whole / 2f else whole * 0.66f, up * 0.79f)
+        val timeSize = gather.between(if (folded) min(w * 0.16f, whole * 0.11f) else min(w * 0.24f, whole * 0.12f), min(w * 0.16f, up * 0.23f))
+        val timeY = gather.between(if (folded) whole * 0.13f else whole * 0.16f, up * 0.25f)
         val skyTop = timeY + timeSize * 0.45f
         val skyH = horizon - skyTop
 
@@ -86,10 +92,14 @@ class DiurnoView(ctx: Context) : View(ctx) {
         val ground = 0xFF0B0F0D.toInt()
         val top = 0xFF0E1311.toInt()
         val low = blend(top, blend(0xFF2E4A6E.toInt(), champagne, 0.35f), 0.10f + 0.22f * light * dim)
+        // Opaque first: a shader is drawn at its paint's own strength, and the last word drawn left it faint
+        p.color = 0xFF000000.toInt()
+        fun sky(y: Float) = blend(top, low, (y / horizon).coerceIn(0f, 1f))
         p.shader = LinearGradient(0f, 0f, 0f, horizon, top, low, Shader.TileMode.CLAMP)
         c.drawRect(0f, 0f, w, horizon, p)
         p.shader = null
         p.color = ground; c.drawRect(0f, horizon, w, h, p)
+        if (h < whole) { p.color = 0xFF050706.toInt(); c.drawRect(0f, h, w, whole, p) }
 
         c.save(); c.translate(dx, dy)
 
@@ -105,6 +115,7 @@ class DiurnoView(ctx: Context) : View(ctx) {
         val sunY = horizon - skyH * 0.92f * rise
         val r = min(w, h) * 0.032f
         if (alt > com.cerniera.kit.Sky.HORIZON) {
+            p.color = 0xFF000000.toInt()
             p.shader = RadialGradient(sunX, sunY, r * 5f, withAlpha(champagne, 0.22f * dim), withAlpha(champagne, 0f), Shader.TileMode.CLAMP)
             c.drawCircle(sunX, sunY, r * 5f, p)
             p.shader = RadialGradient(sunX - r * 0.3f, sunY - r * 0.3f, r * 1.3f, 0xFFF7E6C2.toInt(), 0xFFB8995F.toInt(), Shader.TileMode.CLAMP)
@@ -115,6 +126,7 @@ class DiurnoView(ctx: Context) : View(ctx) {
             // Below the horizon: only its glow, rising from where it is, as at dawn
             val glow = Daylight.twilight(alt)
             if (glow > 0f) {
+                p.color = 0xFF000000.toInt()
                 c.save(); c.clipRect(-dx, -dy, w - dx, horizon)
                 p.shader = RadialGradient(sunX, horizon, skyH * 0.6f, withAlpha(champagne, 0.28f * glow * dim), withAlpha(champagne, 0f), Shader.TileMode.CLAMP)
                 c.drawCircle(sunX, horizon, skyH * 0.6f, p); p.shader = null
@@ -126,6 +138,8 @@ class DiurnoView(ctx: Context) : View(ctx) {
         val farX = w * 0.90f
         val reach = max(rise, 0.34f)   // when the sun is low or down, they rise to a third of the sky, where its glow is
         val placed = mutableListOf<RectF>()
+        // Every post first, every word after, so no post is ever drawn through another's words
+        val words = mutableListOf<() -> Unit>()
         val titleSize = context.px(13).toFloat() * (if (min(w, h) < context.px(420)) 0.92f else 1f)
         val subSize = titleSize * 0.82f
         for (post in scene.posts.sortedByDescending { it.at }) {
@@ -159,19 +173,27 @@ class DiurnoView(ctx: Context) : View(ctx) {
                 p.color = withAlpha(ivory, 0.16f * dim)
                 c.drawRect(x - context.px(1) / 4f, box.bottom + context.px(5), x + context.px(1) / 4f, topY - context.px(4), p)
             }
-            p.textAlign = Paint.Align.LEFT
-            p.typeface = Kit.sans(context, 500); p.textSize = titleSize
-            p.color = withAlpha(ivory, (0.62f + 0.33f * near) * dim)
-            c.drawText(post.title, box.left, box.top + titleSize, p)
-            p.typeface = Kit.sans(context, 400); p.textSize = subSize
-            p.color = withAlpha(if (post.late || post.kind == Diurno.Kind.LEAVE) blend(ivory, rosso, 0.55f) else Kit.Fixed.IVORY, 0.55f * dim)
-            c.drawText(post.sub, box.left, box.bottom, p)
+            val words0 = RectF(box)
+            words += {
+                // A breath of clear sky behind the words, where a farther post would cross them
+                p.color = withAlpha(sky(words0.centerY()), 0.9f)
+                c.drawRoundRect(words0.left - context.px(3), words0.top - context.px(1), words0.right + context.px(3), words0.bottom + context.px(3), context.px(4).toFloat(), context.px(4).toFloat(), p)
+                p.textAlign = Paint.Align.LEFT
+                p.typeface = Kit.sans(context, 500); p.textSize = titleSize
+                p.color = Legible.on(sky(words0.centerY()), ivory, (0.62f + 0.33f * near) * dim, Legible.PRINT)
+                c.drawText(post.title, words0.left, words0.top + titleSize, p)
+                p.typeface = Kit.sans(context, 400); p.textSize = subSize
+                val urgent = post.late || post.kind == Diurno.Kind.LEAVE
+                p.color = Legible.on(sky(words0.centerY()), if (urgent) blend(ivory, rosso, 0.45f) else ivory, (if (urgent) 0.9f else 0.62f) * dim, Legible.PRINT)
+                c.drawText(post.sub, words0.left, words0.bottom, p)
+            }
         }
+        words.forEach { it() }
 
         // The time
         val dusk = Daylight.dusk(now)
         val ink = blend(ivory, 0xFFE3A05E.toInt(), 0.5f * dusk)
-        p.color = withAlpha(ink, 0.82f * dim)
+        p.color = Legible.on(sky(timeY), ink, 0.82f * dim, Legible.PRINT)
         p.typeface = Kit.display(context)
         p.textAlign = Paint.Align.CENTER
         p.textSize = timeSize
@@ -187,7 +209,7 @@ class DiurnoView(ctx: Context) : View(ctx) {
             while (p.measureText(scene.line) > w * 0.88f && size > context.px(14)) { size -= 0.5f; p.textSize = size }
             val lines = inTwo(scene.line, p, w * 0.88f)
             while (lines.any { p.measureText(it) > w * 0.88f } && size > context.px(10)) { size -= 0.5f; p.textSize = size }
-            p.color = withAlpha(ivory, 0.78f * dim)
+            p.color = Legible.on(ground, ivory, 0.78f * dim, Legible.PRINT)
             val ly = horizon + min((h - horizon) * 0.38f, context.px(64).toFloat()) + size * 0.35f
             lines.forEachIndexed { i, t -> c.drawText(t, w / 2f, ly + i * size * 1.4f, p) }
             p.letterSpacing = 0f

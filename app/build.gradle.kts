@@ -56,6 +56,9 @@ android {
 
 dependencies {
     implementation(project(":kit"))
+    // Flex mode (25 Dec 2026): the real fold, read from the system as Cielo reads it
+    implementation("androidx.window:window:1.3.0")
+    implementation("androidx.window:window-java:1.3.0")
     // Last night's sleep for Mattina (3 Dec 2026): Samsung Health writes it to Health Connect
     implementation("androidx.health.connect:connect-client:1.1.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")

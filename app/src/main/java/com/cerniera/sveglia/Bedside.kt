@@ -9,6 +9,7 @@ import android.hardware.SensorManager
 import android.os.Bundle
 import android.service.dreams.DreamService
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
@@ -34,6 +35,13 @@ class Stand(ctx: Context, private val force: String? = null) : FrameLayout(ctx) 
 
     val isDay get() = day != null
 
+    /** Flex mode: where the crease lies in the stand, 0 for none. */
+    private var fold = 0f
+    fun fold(top: Float, now: Boolean) { fold = top; night?.fold(top, now); day?.fold(top, now) }
+
+    /** The alarm was changed from the bedside: say so now, not at the next minute. */
+    fun reread() { night?.caption = nextCaption(context); if (day != null) refresh() }
+
     private fun wantDay() = when (force) {
         "day", "demo" -> true
         "night" -> false
@@ -46,11 +54,11 @@ class Stand(ctx: Context, private val force: String? = null) : FrameLayout(ctx) 
         val d = wantDay()
         if (d && day == null) {
             removeAllViews(); night = null
-            day = DiurnoView(context).also { it.dim = dim; it.setOnClickListener(tap); addView(it, LayoutParams(-1, -1)) }
+            day = DiurnoView(context).also { it.dim = dim; it.fold(fold, true); it.setOnClickListener(tap); addView(it, LayoutParams(-1, -1)) }
             if (force == "demo") day?.scene = Diurno.demo()
         } else if (!d && night == null) {
             removeAllViews(); day = null
-            night = NightView(context).also { it.dim = dim; it.setOnClickListener(tap); addView(it, LayoutParams(-1, -1)) }
+            night = NightView(context).also { it.dim = dim; it.fold(fold, true); it.setOnClickListener(tap); addView(it, LayoutParams(-1, -1)) }
         }
     }
 
@@ -79,22 +87,36 @@ class Stand(ctx: Context, private val force: String? = null) : FrameLayout(ctx) 
  * The bedside clock: the time over the night (see [NightView] for its styles), dimmed to the room, and by
  * day Diurno. The ambient light sensor sets how bright it is, from barely there in a dark room to
  * readable by a lamp, never below the chosen floor. A touch shows Done for 3.2 seconds (Giulietta).
+ *
+ * Half-folded (flex mode, 25 Dec 2026) the clock stands above the crease and the flat half rests dark;
+ * a touch anywhere raises the tray ([BedsideTray]) on it: the next alarm for one day, and a timer.
  */
 class BedsideActivity : Activity(), SensorEventListener {
     private lateinit var clock: Stand
     private var light: Sensor? = null
+    private lateinit var tray: BedsideTray
+    private lateinit var posture: Posture
+    /** The touch that raised the tray does nothing else, so a hand in the dark can't press what it can't see. */
+    private var raising = false
+    private var room = 0.05f
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setShowWhenLocked(true)
+        Flex.forTests(this)
         clock = Stand(this, intent?.getStringExtra(EXTRA))
         val done = text("Done", 16f, 0xFFF6F1E6.toInt(), 500).apply {
-            setPadding(px(26), px(14), px(26), px(14)); background = rounded(0x22F6F1E6, px(26).toFloat()); alpha = 0f
+            setPadding(px(26), px(14), px(26), px(14)); background = rounded(0x22F6F1E6, px(26).toFloat(), 0x66F6F1E6, px(1)); alpha = 0f
+            // Not only unseen but absent until a touch asks for it: a blind tap must not close the clock
+            visibility = android.view.View.INVISIBLE
             setOnClickListener { finish() }
         }
+        val recede = Runnable { done.animate().alpha(0f).setDuration(Kit.SETTLE).withEndAction { done.visibility = android.view.View.INVISIBLE }.start() }
+        tray = BedsideTray(this, changed = { clock.reread() }, moved = { dimTo(room) }) { finish() }
         setContentView(FrameLayout(this).apply {
             addView(clock, FrameLayout.LayoutParams(-1, -1))
+            addView(tray, FrameLayout.LayoutParams(-1, -1))
             addView(done, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = px(48) })
         })
         // Only once there is a window: hide the bars for a full-screen sky
@@ -102,16 +124,40 @@ class BedsideActivity : Activity(), SensorEventListener {
             it.hide(WindowInsets.Type.systemBars())
             it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
+        posture = Posture(this, clock) { crease ->
+            done.animate().cancel(); done.alpha = 0f
+            done.visibility = android.view.View.INVISIBLE; done.removeCallbacks(recede)
+            clock.fold(crease?.top?.toFloat() ?: 0f, now = false)
+            tray.stand(crease)
+            clock.postDelayed({ Flex.record(this, "bedside", posture.crease, clock, tray.parts()) }, 700)
+        }
         clock.setOnClickListener {
-            done.animate().alpha(1f).setDuration(Kit.QUICK).start()
-            done.postDelayed({ done.animate().alpha(0f).setDuration(Kit.SETTLE).start() }, Kit.RECEDE_MS)
+            // Half-folded, TalkBack's double tap lands here; a finger is met in dispatchTouchEvent
+            if (posture.crease != null) { tray.raise(); return@setOnClickListener }
+            done.visibility = android.view.View.VISIBLE
+            done.animate().alpha(1f).setDuration(Kit.QUICK).withEndAction(null).start()
+            done.removeCallbacks(recede); done.postDelayed(recede, Kit.RECEDE_MS)
         }
         light = getSystemService(SensorManager::class.java)?.getDefaultSensor(Sensor.TYPE_LIGHT)
         dimTo(0.05f)
     }
 
+    override fun onStart() { super.onStart(); posture.start() }
+    override fun onStop() { posture.stop(); super.onStop() }
+
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (posture.crease == null) return super.dispatchTouchEvent(e)
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { raising = !tray.up; tray.raise(); tray.held(true) }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> tray.held(false)
+        }
+        return if (raising) true else super.dispatchTouchEvent(e)
+    }
+
     override fun onResume() {
         super.onResume()
+        // The bedside is always the night's own dark, whatever the phone's light setting
+        Kit.dark = true
         light?.let { getSystemService(SensorManager::class.java)?.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL) }
     }
 
@@ -124,12 +170,13 @@ class BedsideActivity : Activity(), SensorEventListener {
         val lux = e.values.firstOrNull() ?: return
         val (b, d) = Bedside.forLux(lux)
         // By day the stand reads in a lit room: never below a quarter brightness
-        dimTo(if (clock.isDay) maxOf(b, 0.25f) else b); clock.dim = d
+        room = if (clock.isDay) maxOf(b, 0.25f) else b
+        dimTo(room); clock.dim = d
     }
 
     override fun onAccuracyChanged(s: Sensor?, a: Int) {}
 
-    private fun dimTo(b: Float) { window.attributes = window.attributes.apply { screenBrightness = maxOf(b, Night.floorBrightness(this@BedsideActivity)) } }
+    private fun dimTo(b: Float) { window.attributes = window.attributes.apply { screenBrightness = maxOf(b, Night.floorBrightness(this@BedsideActivity), if (::tray.isInitialized && tray.up) 0.10f else 0f) } }
 
     companion object {
         /** "day", "night" or "demo": pins what stands (Try Diurno, the emulator). */
@@ -137,9 +184,15 @@ class BedsideActivity : Activity(), SensorEventListener {
     }
 }
 
-/** The same stand as a screen saver, for when the phone is charging on the bedside table or the desk. */
+/**
+ * The same stand as a screen saver, for when the phone is charging on the bedside table or the desk.
+ * Half-folded it gathers above the crease as the bedside clock does, but only to be looked at: any
+ * touch ends a screen saver. Android shows a dream inside an activity of its own, and that is what
+ * knows how the phone is folded; where it can't be reached, the screen saver stays as it was.
+ */
 class Nightstand : DreamService(), SensorEventListener {
     private lateinit var clock: Stand
+    private var posture: Posture? = null
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
@@ -148,10 +201,19 @@ class Nightstand : DreamService(), SensorEventListener {
         isScreenBright = false
         clock = Stand(this)
         setContentView(clock)
+        val host = window?.context as? Activity
+        if (Flex.debuggable(this)) runCatching { java.io.File(filesDir, "dream.txt").writeText("host=${window?.context?.javaClass?.name}\n") }
+        posture = host?.let { h ->
+            Posture(h, clock) { crease ->
+                clock.fold(crease?.top?.toFloat() ?: 0f, now = false)
+                Flex.record(this, "screensaver", crease, clock, emptyMap())
+            }.also { it.start() }
+        }
         getSystemService(SensorManager::class.java)?.let { sm -> sm.getDefaultSensor(Sensor.TYPE_LIGHT)?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL) } }
     }
 
     override fun onDetachedFromWindow() {
+        posture?.stop(); posture = null
         getSystemService(SensorManager::class.java)?.unregisterListener(this)
         super.onDetachedFromWindow()
     }

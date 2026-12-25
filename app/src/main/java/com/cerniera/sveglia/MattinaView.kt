@@ -26,6 +26,12 @@ class MattinaView(ctx: Context) : View(ctx) {
     /** The time's ink (from [ClockView]), so the page reads on the same sky. */
     var ink = 0xFFF6F1E6.toInt()
         set(v) { if (v != field) { field = v; invalidate() } }
+    /** Flex mode: where the crease lies in the view; 0 in every other posture. */
+    var fold = 0f
+        set(v) { field = v; invalidate() }
+    /** The sky under the words. */
+    var sky = 0xFF0E1311.toInt()
+        set(v) { if (v != field) { field = v; invalidate() } }
     var bottomInset = 0
         set(v) { field = v; invalidate() }
 
@@ -39,7 +45,7 @@ class MattinaView(ctx: Context) : View(ctx) {
     init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES }
 
     private fun sizes(s: Float) {
-        label.textSize = 11 * dp * s; main.textSize = 19 * dp * s; sub.textSize = 14 * dp * s; line.textSize = 24 * dp * s
+        label.textSize = 11.5f * dp * s; main.textSize = 19 * dp * s; sub.textSize = 14.5f * dp * s; line.textSize = 24 * dp * s
     }
 
     private fun rowH(s: Float) = (11 + 8 + 19 + 6 + 14) * dp * s
@@ -68,11 +74,11 @@ class MattinaView(ctx: Context) : View(ctx) {
     /** Where the page may draw: below the time's caption, above the foot or the crease. */
     private fun room(): Pair<Float, Float> {
         val w = width.toFloat(); val h = height.toFloat()
-        val crease = Hinge.unfolded(context) && w > h
+        val crease = fold > 0f || Hinge.unfolded(context) && w > h
         // The time's baseline as ClockView draws it, plus its caption, plus air
         val timeY = h * (if (crease) 0.20f else 0.30f)
         val top = timeY + 72 * dp
-        val bottom = if (crease) h / 2f - 20 * dp else h - bottomInset - 28 * dp
+        val bottom = if (crease) (if (fold > 0f) fold else h / 2f) - 20 * dp else h - bottomInset - 28 * dp
         return top to bottom
     }
 
@@ -102,8 +108,9 @@ class MattinaView(ctx: Context) : View(ctx) {
         }
 
         val cx = w / 2f
-        label.color = withAlpha(ink, 0.55f); main.color = withAlpha(ink, 0.95f); sub.color = withAlpha(ink, 0.62f)
-        line.color = withAlpha(ink, 0.92f); rule.color = withAlpha(ink, 0.18f)
+        fun quiet(a: Float) = Legible.on(sky, ink, a, Legible.PRINT)
+        label.color = quiet(0.62f); main.color = quiet(0.95f); sub.color = quiet(0.72f)
+        line.color = quiet(0.95f); rule.color = withAlpha(ink, 0.18f)
 
         fun drawRow(r: Mattina.Row, x: Float, y0: Float, width: Float) {
             var y = y0 + label.textSize
