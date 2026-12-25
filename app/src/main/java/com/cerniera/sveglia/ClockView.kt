@@ -154,13 +154,14 @@ class ClockView(ctx: Context) : View(ctx) {
         // time warms from ivory towards ember and dims a little, fully so once the sun is 12° down.
         val dusk = if (dawn == 0f && skyAt == 0L) Daylight.dusk(System.currentTimeMillis()) else 0f
         val line = h * (if (crease) 0.20f else 0.30f)
-        val base = Legible.ink(sky(line))
+        // One ink for the time and its line, chosen where the smaller of them stands
+        val base = Legible.ink(sky(line + context.px(50)))
         val ink = if (base == Legible.IRON) base else blend(base, 0xFFE3A05E.toInt(), 0.75f * dusk)
         inkNow = ink; skyNow = sky(line + context.px(120))
         val drift = ((System.currentTimeMillis() - startedAt) / 60_000L).toInt()
         val dx = context.px(((drift * 7) % 17) - 8).toFloat()
         val dy = context.px(((drift * 5) % 13) - 6).toFloat()
-        p.color = Legible.on(sky(line), ink, (if (dawn == 0f) 0.62f else 0.92f) * dim * (1f - 0.22f * dusk), Legible.PRINT)
+        p.color = Legible.on(sky(line), ink, (if (dawn == 0f) 0.62f else 0.92f) * dim * (1f - 0.22f * dusk), Legible.FIGURE)
         p.typeface = Kit.display(context)
         p.textAlign = Paint.Align.CENTER
         // Over Solco's grain and glow, a soft shadow keeps the time clear of whatever lies behind it

@@ -214,7 +214,7 @@ class NightView(ctx: Context) : View(ctx) {
         // Half-folded, the night's arc rises out of the crease itself
         val up = gather.foldOr(h)
         val cy = gather.between(if (crease) h * 0.46f else h * 0.62f, up - context.px(18))
-        val r = gather.between(min(w * 0.36f, if (crease) h * 0.2f else h * 0.22f), min(w * 0.3f, up * 0.35f))
+        val r = gather.between(min(w * 0.36f, if (crease) h * 0.175f else h * 0.22f), min(w * 0.3f, up * 0.35f))
         val box = RectF(w / 2 - r, cy - r, w / 2 + r, cy + r)
         p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND
         p.strokeWidth = context.px(1).toFloat()
