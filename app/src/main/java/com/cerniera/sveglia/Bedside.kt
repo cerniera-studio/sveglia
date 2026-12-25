@@ -107,9 +107,12 @@ class BedsideActivity : Activity(), SensorEventListener {
         Flex.forTests(this)
         clock = Stand(this, intent?.getStringExtra(EXTRA))
         val done = text("Done", 16f, 0xFFF6F1E6.toInt(), 500).apply {
-            setPadding(px(26), px(14), px(26), px(14)); background = rounded(0x22F6F1E6, px(26).toFloat()); alpha = 0f
+            setPadding(px(26), px(14), px(26), px(14)); background = rounded(0x22F6F1E6, px(26).toFloat(), 0x66F6F1E6, px(1)); alpha = 0f
+            // Not only unseen but absent until a touch asks for it: a blind tap must not close the clock
+            visibility = android.view.View.INVISIBLE
             setOnClickListener { finish() }
         }
+        val recede = Runnable { done.animate().alpha(0f).setDuration(Kit.SETTLE).withEndAction { done.visibility = android.view.View.INVISIBLE }.start() }
         tray = BedsideTray(this, changed = { clock.reread() }, moved = { dimTo(room) }) { finish() }
         setContentView(FrameLayout(this).apply {
             addView(clock, FrameLayout.LayoutParams(-1, -1))
@@ -123,7 +126,7 @@ class BedsideActivity : Activity(), SensorEventListener {
         }
         posture = Posture(this, clock) { crease ->
             done.animate().cancel(); done.alpha = 0f
-            done.visibility = if (crease == null) android.view.View.VISIBLE else android.view.View.GONE
+            done.visibility = android.view.View.INVISIBLE; done.removeCallbacks(recede)
             clock.fold(crease?.top?.toFloat() ?: 0f, now = false)
             tray.stand(crease)
             clock.postDelayed({ Flex.record(this, "bedside", posture.crease, clock, tray.parts()) }, 700)
@@ -131,8 +134,9 @@ class BedsideActivity : Activity(), SensorEventListener {
         clock.setOnClickListener {
             // Half-folded, TalkBack's double tap lands here; a finger is met in dispatchTouchEvent
             if (posture.crease != null) { tray.raise(); return@setOnClickListener }
-            done.animate().alpha(1f).setDuration(Kit.QUICK).start()
-            done.postDelayed({ done.animate().alpha(0f).setDuration(Kit.SETTLE).start() }, Kit.RECEDE_MS)
+            done.visibility = android.view.View.VISIBLE
+            done.animate().alpha(1f).setDuration(Kit.QUICK).withEndAction(null).start()
+            done.removeCallbacks(recede); done.postDelayed(recede, Kit.RECEDE_MS)
         }
         light = getSystemService(SensorManager::class.java)?.getDefaultSensor(Sensor.TYPE_LIGHT)
         dimTo(0.05f)

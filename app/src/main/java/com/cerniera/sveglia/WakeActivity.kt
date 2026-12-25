@@ -68,7 +68,7 @@ class WakeActivity : Activity(), Hinge.Listener {
         controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; alpha = 0f }
         fun pill(label: String, filled: Boolean, onTap: () -> Unit) = text(label, 16f, if (filled) 0xFF0E1311.toInt() else 0xFFF6F1E6.toInt(), 500).apply {
             setPadding(px(26), px(16), px(26), px(16))
-            background = rounded(if (filled) 0xFFD9BB86.toInt() else 0x33000000, px(28).toFloat(), 0x40F6F1E6, px(1))
+            background = rounded(if (filled) 0xFFD9BB86.toInt() else 0xE6141B17.toInt(), px(28).toFloat(), 0x40F6F1E6, px(1))
             setOnClickListener { onTap() }
         }
         snoozeBtn = pill("Snooze 9 min", false) { RingService.send(this, RingService.SNOOZE) }
@@ -101,7 +101,10 @@ class WakeActivity : Activity(), Hinge.Listener {
             addView(clock, FrameLayout.LayoutParams(-1, -1))
             addView(mattina, FrameLayout.LayoutParams(-1, -1))
             setOnApplyWindowInsetsListener { v, insets ->
-                mattina.bottomInset = insets.getInsets(WindowInsets.Type.systemBars()).bottom
+                val bar = insets.getInsets(WindowInsets.Type.systemBars()).bottom
+                mattina.bottomInset = bar
+                // Clear of a taskbar as well as the foot of the glass
+                (controls.layoutParams as FrameLayout.LayoutParams).let { lp -> val m = maxOf(px(56), bar + px(24)); if (lp.bottomMargin != m) { lp.bottomMargin = m; controls.requestLayout() } }
                 v.onApplyWindowInsets(insets)
             }
             addView(keys, FrameLayout.LayoutParams(-1, -2))
@@ -120,12 +123,14 @@ class WakeActivity : Activity(), Hinge.Listener {
     override fun onResume() {
         super.onResume()
         Live.listen(onLive)
+        // On screen: the notification steps back, so its card doesn't lie over the time
+        Live.watched = true; if (ringing()) RingService.send(this, RingService.SEEN)
         hinge.start()
         tick.run()
     }
 
     override fun onPause() {
-        Live.unlisten(onLive)
+        Live.unlisten(onLive); Live.watched = false
         hinge.stop()
         h.removeCallbacks(tick)
         super.onPause()
@@ -149,7 +154,7 @@ class WakeActivity : Activity(), Hinge.Listener {
         clock.dawn = p
         clock.breathing = Live.phase == Live.Phase.RING
         clock.caption = when (Live.phase) {
-            Live.Phase.RING -> Live.morning.ifEmpty { if (flexed) "Tap to snooze · fold shut to stop" else "Tap to snooze · fold to stop" }
+            Live.Phase.RING -> Live.morning.ifEmpty { "Tap to snooze · fold to stop" }
             else -> Alarms.get(this, Live.id)?.label?.takeIf { it.isNotBlank() }
                 ?: "Alarm at " + DateTimeFormatter.ofPattern("HH:mm").format(Instant.ofEpochMilli(Live.ringAt).atZone(ZoneId.systemDefault()))
         }
@@ -157,6 +162,7 @@ class WakeActivity : Activity(), Hinge.Listener {
         snoozeBtn.visibility = if (ringing) View.VISIBLE else View.GONE
         stopBtn.text = if (ringing) "Stop" else "I'm awake: skip the alarm"
         window.attributes = window.attributes.apply { screenBrightness = Dawn.brightness(p) }
+        Legible.bars(this, clock.inkNow != Legible.IRON)
         lay(ringing)
         // Giulietta: once ringing, the controls are part of the screen; during the dawn they wait for a touch
         if (Live.phase == Live.Phase.RING && controls.alpha < 1f) controls.animate().alpha(1f).setDuration(Kit.SETTLE).start()
@@ -164,8 +170,12 @@ class WakeActivity : Activity(), Hinge.Listener {
 
     /** Which controls are out: the pills as they always were, or half-folded the keys on the flat half. */
     private fun lay(ringing: Boolean) {
-        controls.visibility = if (flexed) View.GONE else View.VISIBLE
-        val out = flexed && (ringing || System.currentTimeMillis() - askedAt < DAWN_KEY_MS)
+        val asked = System.currentTimeMillis() - askedAt < if (flexed) DAWN_KEY_MS else Kit.RECEDE_MS + 2 * Kit.SETTLE
+        // During the dawn a control that can't be seen can't be pressed either: a blind touch low on the
+        // glass only brings it up, and the alarm still rings
+        controls.visibility = if (flexed) View.GONE else if (ringing || asked) View.VISIBLE else View.INVISIBLE
+        if (controls.visibility != View.VISIBLE) { controls.animate().cancel(); controls.alpha = 0f }
+        val out = flexed && (ringing || asked)
         snoozeKey.visibility = if (ringing) View.VISIBLE else View.GONE
         if (ringing) stopKey.say("Stop", "Press and hold") else stopKey.say("I'm awake", "Hold to skip the alarm")
         if (out && keys.visibility != View.VISIBLE) {
@@ -185,7 +195,8 @@ class WakeActivity : Activity(), Hinge.Listener {
         clock.caption = java.time.LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE d MMMM", java.util.Locale.UK))
         controls.visibility = View.GONE; keys.visibility = View.GONE
         window.attributes = window.attributes.apply { screenBrightness = Dawn.brightness(1f) }
-        mattina.ink = clock.inkNow
+        mattina.ink = clock.inkNow; mattina.sky = clock.skyNow
+        Legible.bars(this, clock.inkNow != Legible.IRON)
         val p = Live.page
         if (p != null && mattina.page !== p) {
             mattina.page = p
@@ -200,18 +211,23 @@ class WakeActivity : Activity(), Hinge.Listener {
         @Suppress("DEPRECATION") super.onBackPressed()
     }
 
+    private val recede = Runnable { if (Live.phase == Live.Phase.DAWN) controls.animate().alpha(0f).setDuration(Kit.SETTLE).start() }
+
     private fun tapped() {
         when (Live.phase) {
             Live.Phase.MORNING -> Live.end(snoozed = false)
             Live.Phase.RING -> RingService.send(this, RingService.SNOOZE)
-            else -> if (flexed) { askedAt = System.currentTimeMillis(); update() } else {
+            else -> { askedAt = System.currentTimeMillis(); update(); if (flexed) return
                 controls.animate().alpha(1f).setDuration(Kit.QUICK).start()
-                h.postDelayed({ if (Live.phase == Live.Phase.DAWN) controls.animate().alpha(0f).setDuration(Kit.SETTLE).start() }, Kit.RECEDE_MS)
+                h.removeCallbacks(recede); h.postDelayed(recede, Kit.RECEDE_MS)
             }
         }
     }
 
     /** Folding or unfolding stops it: from the hinge sensor, or from the screen changing. */
+    override fun onAngle(angle: Float) { if (left.at(angle) && ringing()) RingService.send(this, RingService.STOP) }
+    private val left = LeftHalf()
+
     override fun onFold(opened: Boolean, fast: Boolean) { if (ringing()) RingService.send(this, RingService.STOP) }
 
     /** The fold stops the dawn or the ring; once Mattina is showing it only moves the page to the other screen. */

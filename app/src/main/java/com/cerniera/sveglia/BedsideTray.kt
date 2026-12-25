@@ -187,9 +187,9 @@ class BedsideTray(ctx: Context, private val changed: () -> Unit, private val mov
             set.say(if (!asIs) "Ring at ${Deroga.clock(chosen)}" else if (silent) "Not ringing" else "Rings at ${Deroga.clock(chosen)}", "")
             // Nothing to set until the drum has moved: the key says what stands, and waits
             set.isEnabled = !asIs
-            set.alpha = if (asIs) 0.5f else 1f
+            set.invalidate()
             // Let off, the hour under the needle isn't one that will ring: it stands back until it is rolled
-            drum.alpha = if (silent && asIs) 0.4f else 1f
+            drum.alpha = if (silent && asIs) 0.6f else 1f
         }
         set = Slab(context, "Ring", "", bright = true, hold = false, small = true) { if (chosen != offered) apply(Deroga(date, chosen)) }
         drum = RollDial(context, stops, a.time, chosen) { t: LocalTime -> chosen = t; describe() }

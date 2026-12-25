@@ -24,7 +24,7 @@ class SleepPrivacyActivity : Activity() {
     override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); Kit.follow(this); render() }
 
     private fun render() {
-        window.statusBarColor = Kit.GROUND; window.navigationBarColor = Kit.GROUND
+        window.statusBarColor = Kit.GROUND; window.navigationBarColor = Kit.GROUND; Legible.bars(this, Kit.dark)
         val s = Screen(this, "Sleep", "Sveglia · Health Connect")
         // Open, not folded: this page is only the explanation
         listOf(

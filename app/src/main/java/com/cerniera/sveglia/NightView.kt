@@ -139,11 +139,20 @@ class NightView(ctx: Context) : View(ctx) {
         return blend(cols[i] or 0xFF000000.toInt(), cols[i + 1] or 0xFF000000.toInt(), k)
     }
 
+    private var skyTopNow = 0xFF0B0F0D.toInt()
+    private var skyLowNow = 0xFF0B0F0D.toInt()
+    /** Whisper is the owner's own choice of barely there; Soft and Clear are always readable. */
+    private val whisper = Night.floor(context) == 0
+    private fun print(y: Float, h: Float, ink: Int, alpha: Float, ratio: Double) =
+        if (whisper) withAlpha(ink, alpha) else Legible.on(blend(skyTopNow, skyLowNow, (y / h).coerceIn(0f, 1f)), ink, alpha, ratio)
+
     private fun sky(c: Canvas, w: Float, h: Float, alt: Double, az: Double, t: Float) {
         val a = alt.toFloat()
         // The bedside never glares: the sky is shown at a third of its brightness, then dimmed to the room
         val top = blend(0xFF050706.toInt(), skyAt(skyTop, a), 0.55f * dim)
         val low = blend(0xFF050706.toInt(), skyAt(skyLow, a), 0.55f * dim)
+        // Opaque first: a shader is drawn at its paint's own strength, and the last thing drawn left it faint
+        p.color = 0xFF000000.toInt(); skyTopNow = top; skyLowNow = low
         p.shader = LinearGradient(0f, 0f, 0f, h, top, low, Shader.TileMode.CLAMP)
         c.drawRect(0f, 0f, w, h, p)
         p.shader = null
@@ -176,6 +185,7 @@ class NightView(ctx: Context) : View(ctx) {
         val breath = if (charging && !full) sin(t / 4.2f * 2f * PI.toFloat()) else 0f
         val yy = y + context.px(3) * breath
         val sea = 0xFF6F8E8A.toInt()
+        p.color = 0xFF000000.toInt()
         p.shader = LinearGradient(0f, yy, 0f, h, withAlpha(sea, (0.10f + 0.03f * breath) * dim), withAlpha(sea, 0.02f * dim), Shader.TileMode.CLAMP)
         c.drawRect(0f, yy, w, h, p)
         p.shader = null
@@ -226,6 +236,7 @@ class NightView(ctx: Context) : View(ctx) {
         val k = (1f - (dawnAt - now) / (30 * 60_000f)).coerceIn(0f, 1f)
         if (k <= 0f) return
         val warm = Dawn.horizonAt(0.12f * k)
+        p.color = 0xFF000000.toInt()
         p.shader = LinearGradient(0f, h, 0f, h * (1f - 0.35f * k), withAlpha(warm, 0.5f * k * dim), withAlpha(warm, 0f), Shader.TileMode.CLAMP)
         c.drawRect(0f, h * 0.5f, w, h, p)
         p.shader = null
@@ -248,6 +259,7 @@ class NightView(ctx: Context) : View(ctx) {
         path.close()
         p.color = withAlpha(ink, 0.5f * dim); c.drawPath(path, p)
         // A faint halo, as a bright moon has
+        p.color = 0xFF000000.toInt()
         p.shader = RadialGradient(cx, cy, r * 4f, withAlpha(ink, 0.05f * dim * (1 - abs(1 - 2 * ph))), withAlpha(ink, 0f), Shader.TileMode.CLAMP)
         c.drawCircle(cx, cy, r * 4f, p); p.shader = null
     }
@@ -261,18 +273,18 @@ class NightView(ctx: Context) : View(ctx) {
         val m = (now - born) / 60_000f
         val dx = context.px(9) * sin(m / 11f * 2f * PI.toFloat())
         val dy = context.px(7) * sin(m / 7.3f * 2f * PI.toFloat() + 1f)
-        p.color = withAlpha(ink, 0.62f * dim * (1f - 0.22f * dusk))
-        p.typeface = Kit.display(context)
         p.textAlign = Paint.Align.CENTER
         val up = gather.foldOr(h)
         p.textSize = gather.between(min(w * 0.30f, h * (if (crease) 0.14f else 0.24f)), min(w * 0.30f, up * 0.35f))
         val y = gather.between(h * (if (crease) 0.20f else 0.30f), up * 0.40f) + dy
+        p.typeface = Kit.display(context)
+        p.color = print(y, h, ink, 0.62f * dim * (1f - 0.22f * dusk), Legible.FIGURE)
         c.drawText(LocalTime.now().format(fmt), w / 2f + dx, y, p)
         if (caption.isNotEmpty()) {
             p.typeface = Kit.sans(context, 450)
             p.textSize = context.px(15).toFloat()
             p.letterSpacing = 0.06f
-            p.color = withAlpha(ink, 0.6f * dim * (1f - 0.22f * dusk))
+            p.color = print(y + context.px(42), h, ink, 0.6f * dim * (1f - 0.22f * dusk), Legible.PRINT)
             c.drawText(caption, w / 2f + dx, y + context.px(42), p)
             p.letterSpacing = 0f
         }

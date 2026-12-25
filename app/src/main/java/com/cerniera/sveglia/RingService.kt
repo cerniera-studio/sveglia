@@ -35,32 +35,46 @@ class RingService : Service() {
     override fun onStartCommand(i: Intent?, flags: Int, startId: Int): Int {
         val id = i?.getIntExtra("id", -1) ?: -1
         when (i?.action) {
-            AlarmReceiver.DAWN -> { foreground(id); dawn(id) }
-            AlarmReceiver.RING -> { foreground(id); ring(id) }
-            PREVIEW -> { foreground(-1); preview() }
+            AlarmReceiver.DAWN -> { foreground(id, false); dawn(id) }
+            AlarmReceiver.RING -> { foreground(id, true); ring(id) }
+            PREVIEW -> { foreground(-1, false); preview() }
             STOP -> stop(snooze = false)
             SNOOZE -> stop(snooze = true)
             QUIET -> quiet()
+            SEEN -> if (Live.phase == Live.Phase.DAWN || Live.phase == Live.Phase.RING) note(Live.id, Live.phase == Live.Phase.RING) else stopSelf()
             else -> stopSelf()
         }
         return START_NOT_STICKY
     }
 
-    private fun foreground(id: Int) {
+    private fun foreground(id: Int, ringing: Boolean) {
+        note(id, ringing)
+        // The full-screen intent only opens the wake screen by itself when the phone is locked or the
+        // screen is off; while it is in use Android shows a heads-up instead. Opening it from here
+        // is what puts it on screen then, and Android allows that only with "Appear on top".
+        openWake()
+    }
+
+    /** The notification; while the wake screen is showing, on a quiet channel, with no card over the time. */
+    private fun note(id: Int, ringing: Boolean) {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Alarms", NotificationManager.IMPORTANCE_HIGH).apply {
             setSound(null, null); enableVibration(false); description = "The alarm while it rings"
         })
+        nm.createNotificationChannel(NotificationChannel(CHANNEL_SEEN, "Alarm on screen", NotificationManager.IMPORTANCE_LOW).apply {
+            setSound(null, null); enableVibration(false); description = "The alarm while its own screen is showing"
+        })
+        val seen = Live.watched
         val wake = PendingIntent.getActivity(this, 0, Intent(this, WakeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION), PendingIntent.FLAG_IMMUTABLE)
         fun act(label: String, action: String) = Notification.Action.Builder(null, label,
             PendingIntent.getService(this, action.hashCode(), Intent(this, RingService::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE)).build()
         val a = Alarms.get(this, id)
-        val n = Notification.Builder(this, CHANNEL)
+        val n = Notification.Builder(this, if (seen) CHANNEL_SEEN else CHANNEL)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle(a?.label?.takeIf { it.isNotBlank() } ?: "Sveglia")
-            .setContentText(if (Live.phase == Live.Phase.RING) "Fold or unfold the phone to stop" else "Dawn is rising")
+            .setContentText(if (ringing) "Fold or unfold the phone to stop" else "Dawn is rising")
             .setCategory(Notification.CATEGORY_ALARM)
-            .setFullScreenIntent(wake, true)
+            .apply { if (!seen) setFullScreenIntent(wake, true) }
             .setContentIntent(wake)
             .setOngoing(true)
             .addAction(act("Snooze", SNOOZE))
@@ -68,10 +82,6 @@ class RingService : Service() {
             .build()
         runCatching { startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK) }
             .onFailure { Crash.save(this, "Sveglia", "startForeground", it) }
-        // The full-screen intent only opens the wake screen by itself when the phone is locked or the
-        // screen is off; while it is in use Android shows a heads-up instead. Opening it from here
-        // is what puts it on screen then, and Android allows that only with "Appear on top".
-        openWake()
     }
 
     private fun openWake() {
@@ -237,6 +247,8 @@ class RingService : Service() {
          */
         @Volatile var launchBounds: android.graphics.Rect? = null
         const val CHANNEL = "alarm"
+        const val CHANNEL_SEEN = "alarm-on-screen"
+        const val SEEN = "com.cerniera.sveglia.SEEN"
         const val STOP = "com.cerniera.sveglia.STOP"
         const val SNOOZE = "com.cerniera.sveglia.SNOOZE"
         const val QUIET = "com.cerniera.sveglia.QUIET"
@@ -255,6 +267,8 @@ object Live {
     const val MATTINA_MS = 3 * 60_000L
 
     @Volatile var phase = Phase.IDLE
+    /** The wake screen is showing. */
+    @Volatile var watched = false
     @Volatile var id = -1
     @Volatile var dawnStart = 0L
     @Volatile var ringAt = 0L

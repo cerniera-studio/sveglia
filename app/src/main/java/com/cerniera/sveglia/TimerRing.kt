@@ -49,17 +49,21 @@ class TimerRing : Service(), Hinge.Listener {
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Timer ends", NotificationManager.IMPORTANCE_HIGH).apply {
             setSound(null, null); enableVibration(false); description = "A timer that has run out"
         })
+        nm.createNotificationChannel(NotificationChannel(CHANNEL_SEEN, "Timer on screen", NotificationManager.IMPORTANCE_LOW).apply {
+            setSound(null, null); enableVibration(false); description = "A timer that has run out while Cronografo is showing"
+        })
+        val seen = Chrono.watched
         val show = PendingIntent.getActivity(this, 42, Intent(this, CronografoActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("face", "timer"), PendingIntent.FLAG_IMMUTABLE)
         fun act(label: String, action: String) = Notification.Action.Builder(null, label,
             PendingIntent.getService(this, action.hashCode(), android.content.Intent(this, TimerRing::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE)).build()
         val t = ringing()
-        val n = Notification.Builder(this, CHANNEL)
+        val n = Notification.Builder(this, if (seen) CHANNEL_SEEN else CHANNEL)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle(t.firstOrNull()?.let { it.label.ifBlank { Chrono.words(it.length) } } ?: "Timer")
             .setContentText(if (t.size > 1) "${t.size} timers are up · fold or unfold to stop" else "Time is up · fold or unfold to stop")
             .setCategory(Notification.CATEGORY_ALARM)
-            .setFullScreenIntent(show, true)
+            .apply { if (!seen) setFullScreenIntent(show, true) }
             .setContentIntent(show)
             .setOngoing(true)
             .addAction(act("+1 min", MORE))
@@ -93,12 +97,15 @@ class TimerRing : Service(), Hinge.Listener {
             })
             vibrator = getSystemService(Vibrator::class.java)
             runCatching { vibrator?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 250, 250, 250, 1200), 0)) }
-            hinge = Hinge(this, this).also { it.start() }
+            left = LeftHalf(); hinge = Hinge(this, this).also { it.start() }
             h.postDelayed({ silence() }, 2 * 60_000L)
         }
     }
 
     /** Folding or unfolding is the hand saying it heard. */
+    override fun onAngle(angle: Float) { if (left.at(angle)) stop(addMinute = false) }
+    private var left = LeftHalf()
+
     override fun onFold(opened: Boolean, fast: Boolean) = stop(addMinute = false)
 
     /** After two minutes the sound ends; the timer stays at 0:00 until dismissed. */
@@ -130,6 +137,7 @@ class TimerRing : Service(), Hinge.Listener {
 
     companion object {
         const val CHANNEL = "timer-end"
+        const val CHANNEL_SEEN = "timer-on-screen"
         const val NOTE = 43
         const val RING = "com.cerniera.sveglia.TIMER_RING"
         const val STOP = "com.cerniera.sveglia.TIMER_STOP"

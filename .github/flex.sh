@@ -64,6 +64,22 @@ PY
 }
 hinge() { adb emu sensor set hinge-angle0 $1 >/dev/null 2>&1; }
 
+awake() { adb shell dumpsys activity activities </dev/null | grep -q "ResumedActivity.*WakeActivity"; }
+# During a dawn, one blind touch where "I'm awake: skip the alarm" waits: it may only bring it up
+blind() {
+  main --es open preview; sleep 7; awake || { fail "$1: no dawn to touch"; return 2; }
+  set -- "$1" $(adb shell wm size | tail -1 | grep -o '[0-9]*x[0-9]*' | tr x ' '); local w=$3 h=$2   # turned: the sides swap
+  adb shell input tap $((w/2)) $((h - 200)) </dev/null; sleep 1.5; awake
+}
+# ONCE: the build before this one, to see the fault itself
+curl -sL -o /tmp/old.apk https://github.com/cerniera-studio/sveglia/releases/download/build-96/Sveglia.apk; adb uninstall $PKG >/dev/null; adb install /tmp/old.apk
+adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS; adb shell appops set $PKG SYSTEM_ALERT_WINDOW allow
+adb shell settings put system user_rotation 1; sleep 3; seed
+blind "build 96" && note "build 96: the blind touch did nothing" || note "build 96: one blind touch skipped the alarm (the fault)"
+adb uninstall $PKG >/dev/null; adb install -r "$(ls app/build/outputs/apk/debug/*.apk | head -1)"
+adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS; adb shell appops set $PKG USE_FULL_SCREEN_INTENT allow; adb shell appops set $PKG SYSTEM_ALERT_WINDOW allow
+# END ONCE
+
 # ==== a real hinge, the crease across ====
 hinge 180; adb shell settings put system user_rotation 1; sleep 3
 { adb shell cmd device_state print-states; adb shell wm size; adb shell wm density; adb emu sensor get hinge-angle0; } > shots/hinge.txt 2>&1 </dev/null
@@ -100,6 +116,10 @@ sleep 1; shot bedside-flat-again
 hinge 100; sleep 0.15; hinge 180; saw=0; for i in 1 2 3 4 5 6; do [ "$(get "['flex']")" = True ] && saw=1; sleep 0.3; done
 [ $saw = 1 ] && fail "a quick pass through half open showed flex mode" || note "a quick pass through half open changes nothing"
 
+# -- the dawn, flat: a control that can't be seen can't be pressed
+seed; blind "dawn, flat" && note "dawn, flat: a blind touch only brings the button up" || fail "dawn, flat: a blind touch skipped the alarm"
+shot dawn-flat-touched; sleep 6; shot dawn-flat; clear_
+
 # -- an alarm, ringing
 seed; hinge 90; sleep 2; main --es open ring
 becomes ringing True 30 && note "ringing half-folded: the keys are out" || fail "ringing: no keys"
@@ -108,6 +128,12 @@ tap "low stop"; sleep 0.5; shot ringing-stop-tapped; sleep 1
 [ "$(get "['screen']")" = ringing ] && adb shell dumpsys activity activities </dev/null | grep -q "ResumedActivity.*WakeActivity" && note "a tap on Stop doesn't stop it" || fail "a tap stopped the alarm"
 press "low stop"; becomes mattina True 10 && note "held, Stop stops it, and Mattina follows" || fail "holding Stop didn't stop it"
 sleep 2; shot mattina-half
+# Half-folded when it rang, then opened flat: the hinge has moved, so it stops
+seed; main --es open ring; becomes ringing True 30; sleep 1
+adb shell dumpsys notification --noredact </dev/null | grep -A3 "pkg=$PKG" | grep -o "channel=[a-z-]*" | head -2 | tr '\n' ' ' | tee -a $out; echo | tee -a $out
+hinge 180; sleep 2.5; shot ringing-opened; adb shell dumpsys media.audio_flinger >/dev/null 2>&1
+adb shell dumpsys activity services $PKG </dev/null | grep -q "RingService" && fail "opened flat while ringing: still ringing" || note "opened flat while ringing: it stops"
+hinge 90; sleep 2
 seed; main --es open ring; becomes ringing True 30; tap "low snooze"; sleep 2
 adb shell dumpsys activity activities </dev/null | grep -q "ResumedActivity.*WakeActivity" && fail "Snooze left it ringing" || note "one touch snoozes"
 stored | grep -q -i snooze && note "nine minutes more are booked"
@@ -146,6 +172,7 @@ for n in QUIET SKY TIDE; do seed; main --es flex half --es open bedside --es nig
 touch_low; has "low drum"; sleep 0.3; shot fold-bedside-tray; check "the Fold: bedside tray" "low drum" "low set" "low skip" "low done" "low timer 5" "low timer 45"
 seed none; main --es flex half --es open bedside --es night QUIET; becomes bedside True; touch_low; has "low done"; shot fold-bedside-no-alarm
 seed; main --es flex half --es open bedside --es diurno demo; becomes bedside True; sleep 2; shot fold-diurno
+for s in QUIET SKY; do hinge 180; seed; main --es flex off --es open bedside --es night $s; sleep 4; shot fold-flat-$s; done
 seed; main --es flex half --es open ring; becomes ringing True 30; sleep 0.6; shot fold-ringing; check "the Fold: ringing" "low snooze" "low stop"
 M=$(mid "low stop"); set -- $M; adb shell input swipe $1 $2 $1 $2 3000 & sleep 0.9; shot fold-ringing-holding; wait $!; sleep 1; shot fold-mattina
 for c in "empty timer" "running timer" "running stopwatch"; do set -- $c

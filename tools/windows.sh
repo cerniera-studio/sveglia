@@ -110,14 +110,15 @@ tap_text() {
   set -- $b; [ -n "$4" ] && adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 ))
 }
 adb shell am start -W --windowingMode 1 -n $PKG/.MainActivity >/dev/null; sleep 4
-tap_text "Add an alarm"; sleep 2
+# The page draws itself again as the weather and last night arrive, so the button is looked for more than once
+for try in 1 2 3 4; do tap_text "Add an alarm"; sleep 3; has_text "Save" && break; done
 if has_text "Save"; then
   shot sheet-upright
   adb shell settings put system user_rotation 1; sleep 4; shot sheet-turned
   if has_text "Save"; then note "Add an alarm sheet: still open after turning"; else fail "Add an alarm sheet: closed by turning the phone"; fi
   adb shell settings put system user_rotation 0; sleep 3
 else
-  warn "Add an alarm sheet: could not open it; skipped"
+  shot sheet-missing; fail "Add an alarm sheet: could not open it"
 fi
 adb shell am force-stop $PKG; sleep 1
 

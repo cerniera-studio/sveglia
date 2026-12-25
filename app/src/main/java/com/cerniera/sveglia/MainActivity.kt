@@ -157,7 +157,7 @@ class MainActivity : Activity() {
     }
 
     private fun render() {
-        window.statusBarColor = Kit.GROUND; window.navigationBarColor = Kit.GROUND
+        window.statusBarColor = Kit.GROUND; window.navigationBarColor = Kit.GROUND; Legible.bars(this, Kit.dark)
         val s = Screen(this, "Sveglia", "Cerniera · Alarm")
         panes = Panes(this, s)
         val now = Alarm.now()

@@ -145,13 +145,13 @@ class CronografoActivity : Activity() {
         super.onResume()
         // The bedside clock keeps to the dark; back here the phone's own light or dark setting holds
         Kit.follow(this)
-        Chrono.listen(redraw)
+        Chrono.listen(redraw); Chrono.watched = true
         tick.run()
     }
 
     override fun onPause() {
         super.onPause()
-        Chrono.unlisten(redraw)
+        Chrono.unlisten(redraw); Chrono.watched = false
         dial?.removeCallbacks(tick)
     }
 
@@ -205,7 +205,7 @@ class CronografoActivity : Activity() {
     // ---- Pages ------------------------------------------------------------------------------------
 
     private fun render() {
-        window.statusBarColor = Kit.GROUND; window.navigationBarColor = Kit.GROUND
+        window.statusBarColor = Kit.GROUND; window.navigationBarColor = Kit.GROUND; Legible.bars(this, Kit.dark)
         pushers.clear(); listLines.clear(); sideLines.clear(); bench = null; keys = null
         val now = System.currentTimeMillis()
         val d = ChronoDial(this).also { dial = it; fill(it, now) }
@@ -363,7 +363,7 @@ class CronografoActivity : Activity() {
             addView(scroll, LinearLayout.LayoutParams(0, -1, 1f))
         }
         // A shade below the dial's ground by day as by night, so the cards and keys stand up from it
-        val ground = if (Kit.dark) 0xFF080B0A.toInt() else 0xFFDAD2C2.toInt()
+        val ground = if (Kit.dark) 0xFF080B0A.toInt() else 0xFFE2DBCD.toInt()
         val root = object : FrameLayout(this) {
             private val p = Paint()
             init { setWillNotDraw(false) }
@@ -472,7 +472,7 @@ class CronografoActivity : Activity() {
         val ringing = list.filter { it.ringing }
         if (ringing.isNotEmpty()) {
             s.add(Card(this).apply {
-                ringing.forEach { t -> row(Row(this@CronografoActivity, "Time is up", t.label.ifBlank { Chrono.words(t.length) }, endValue("0:00", Kit.ROSSO))) }
+                ringing.forEach { t -> row(Row(this@CronografoActivity, "Time is up", t.label.ifBlank { Chrono.words(t.length) }, endValue("0:00", Kit.INK))) }
             }, px(16))
             s.add(primary("Stop") { TimerRing.send(this, TimerRing.STOP) }, px(10))
             s.add(primary("One more minute", filled = false) { TimerRing.send(this, TimerRing.MORE) }, px(10))

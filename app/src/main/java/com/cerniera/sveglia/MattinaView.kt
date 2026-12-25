@@ -29,6 +29,9 @@ class MattinaView(ctx: Context) : View(ctx) {
     /** Flex mode: where the crease lies in the view; 0 in every other posture. */
     var fold = 0f
         set(v) { field = v; invalidate() }
+    /** The sky under the words. */
+    var sky = 0xFF0E1311.toInt()
+        set(v) { if (v != field) { field = v; invalidate() } }
     var bottomInset = 0
         set(v) { field = v; invalidate() }
 
@@ -42,7 +45,7 @@ class MattinaView(ctx: Context) : View(ctx) {
     init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES }
 
     private fun sizes(s: Float) {
-        label.textSize = 11 * dp * s; main.textSize = 19 * dp * s; sub.textSize = 14 * dp * s; line.textSize = 24 * dp * s
+        label.textSize = 11.5f * dp * s; main.textSize = 19 * dp * s; sub.textSize = 14.5f * dp * s; line.textSize = 24 * dp * s
     }
 
     private fun rowH(s: Float) = (11 + 8 + 19 + 6 + 14) * dp * s
@@ -105,8 +108,9 @@ class MattinaView(ctx: Context) : View(ctx) {
         }
 
         val cx = w / 2f
-        label.color = withAlpha(ink, 0.55f); main.color = withAlpha(ink, 0.95f); sub.color = withAlpha(ink, 0.62f)
-        line.color = withAlpha(ink, 0.92f); rule.color = withAlpha(ink, 0.18f)
+        fun quiet(a: Float) = Legible.on(sky, ink, a, Legible.PRINT)
+        label.color = quiet(0.62f); main.color = quiet(0.95f); sub.color = quiet(0.72f)
+        line.color = quiet(0.95f); rule.color = withAlpha(ink, 0.18f)
 
         fun drawRow(r: Mattina.Row, x: Float, y0: Float, width: Float) {
             var y = y0 + label.textSize

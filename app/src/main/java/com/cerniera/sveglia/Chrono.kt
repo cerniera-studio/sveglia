@@ -137,6 +137,8 @@ object Chrono {
 
     // ---- Who is watching --------------------------------------------------------------------------
 
+    /** Cronografo is on screen: a timer that ends is shown there, not by a card laid over it. */
+    @Volatile var watched = false
     private val listeners = mutableSetOf<() -> Unit>()
     private val main by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
     fun listen(l: () -> Unit) = synchronized(listeners) { listeners += l }

@@ -119,8 +119,10 @@ class Slab(ctx: Context, private var title: String, private var sub: String, pri
         clip.reset(); clip.addRoundRect(r, rad, rad, Path.Direction.CW)
         c.save(); c.clipPath(clip)
         p.style = Paint.Style.FILL
-        val top = if (bright) 0xFFE6CD9E.toInt() else 0xFF222C27.toInt()
-        val foot = if (bright) 0xFFC2A268.toInt() else 0xFF141B17.toInt()
+        // Nothing to press: no metal, only its words in a hairline
+        val bright = this.bright && isEnabled
+        val top = if (!isEnabled) 0 else if (bright) 0xFFE6CD9E.toInt() else 0xFF222C27.toInt()
+        val foot = if (!isEnabled) 0 else if (bright) 0xFFC2A268.toInt() else 0xFF141B17.toInt()
         p.shader = LinearGradient(0f, r.top, 0f, r.bottom, if (sink > 0.5f) foot else top, foot, Shader.TileMode.CLAMP)
         c.drawRect(r, p); p.shader = null
         if (fill > 0f) {

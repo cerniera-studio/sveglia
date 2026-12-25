@@ -121,6 +121,21 @@ class Posture(private val host: Activity, private val view: View, private val ch
 }
 
 /**
+ * A phone that was standing half-folded when it began to ring, then opened flat or shut: the hinge has
+ * moved, though it never passed from one end to the other, which is all the Kit's hinge calls a fold.
+ */
+class LeftHalf {
+    private var half: Boolean? = null
+    /** True once, at the reading that leaves half-folded for flat or shut. */
+    fun at(angle: Float): Boolean {
+        if (half == null) half = angle in 40f..140f
+        if (half != true || (angle < 150f && angle > 20f)) return false
+        half = false
+        return true
+    }
+}
+
+/**
  * How far a drawn page has gathered above the crease: [k] is 0 as it always was, 1 standing half open.
  * The view reads [height] and [between] as it draws, and is asked to draw again until it settles.
  */
