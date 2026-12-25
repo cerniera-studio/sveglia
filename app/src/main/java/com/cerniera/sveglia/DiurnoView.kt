@@ -50,6 +50,10 @@ class DiurnoView(ctx: Context) : View(ctx) {
     private val champagne = Kit.Fixed.CHAMPAGNE
     private val rosso = Kit.Fixed.ROSSO
 
+    /** Flex mode: the day stands on a horizon just above the crease, and the flat half rests dark. */
+    private val gather = Gather(this)
+    fun fold(top: Float, now: Boolean) = gather.to(top, now)
+
     init { contentDescription = "Clock" }
 
     private val tick = object : Runnable {
@@ -63,14 +67,16 @@ class DiurnoView(ctx: Context) : View(ctx) {
         Hinge.unfolded(context) && w > h && (context as? android.app.Activity)?.isInMultiWindowMode != true
 
     override fun onDraw(c: Canvas) {
-        val w = width.toFloat(); val h = height.toFloat()
-        if (w <= 0f || h <= 0f) return
+        val w = width.toFloat(); val whole = height.toFloat()
+        if (w <= 0f || whole <= 0f) return
+        val h = gather.height(whole)
         val now = System.currentTimeMillis()
         val zNow = Alarm.now()
-        val folded = crease(w, h)
-        val horizon = if (folded) h / 2f else h * 0.66f
-        val timeSize = if (folded) min(w * 0.16f, h * 0.11f) else min(w * 0.24f, h * 0.12f)
-        val timeY = if (folded) h * 0.13f else h * 0.16f
+        val folded = crease(w, whole)
+        val up = gather.foldOr(whole)
+        val horizon = gather.between(if (folded) whole / 2f else whole * 0.66f, up * 0.79f)
+        val timeSize = gather.between(if (folded) min(w * 0.16f, whole * 0.11f) else min(w * 0.24f, whole * 0.12f), min(w * 0.16f, up * 0.23f))
+        val timeY = gather.between(if (folded) whole * 0.13f else whole * 0.16f, up * 0.25f)
         val skyTop = timeY + timeSize * 0.45f
         val skyH = horizon - skyTop
 
@@ -90,6 +96,7 @@ class DiurnoView(ctx: Context) : View(ctx) {
         c.drawRect(0f, 0f, w, horizon, p)
         p.shader = null
         p.color = ground; c.drawRect(0f, horizon, w, h, p)
+        if (h < whole) { p.color = 0xFF050706.toInt(); c.drawRect(0f, h, w, whole, p) }
 
         c.save(); c.translate(dx, dy)
 

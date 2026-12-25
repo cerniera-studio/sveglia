@@ -59,6 +59,10 @@ class NightView(ctx: Context) : View(ctx) {
     private var charging = false
     private var full = false
 
+    /** Flex mode: the whole scene closes up above the crease and the flat half rests dark. */
+    private val gather = Gather(this)
+    fun fold(top: Float, now: Boolean) = gather.to(top, now)
+
     init { contentDescription = "Clock" }
 
     private val battery = object : android.content.BroadcastReceiver() {
@@ -96,13 +100,16 @@ class NightView(ctx: Context) : View(ctx) {
     }
 
     override fun onDraw(c: Canvas) {
-        val w = width.toFloat(); val h = height.toFloat()
+        val w = width.toFloat(); val whole = height.toFloat()
+        val h = gather.height(whole)
         val now = System.currentTimeMillis()
         val t = (now - born) / 1000f
-        val crease = Hinge.unfolded(context) && w > h && (context as? android.app.Activity)?.isInMultiWindowMode != true
+        val crease = Hinge.unfolded(context) && w > whole && (context as? android.app.Activity)?.isInMultiWindowMode != true
         val alt = Daylight.altitude(now)
         val sun = Heavens.sun(Daylight.place, Instant.ofEpochMilli(now))
 
+        val half = h < whole
+        if (half) { c.save(); c.clipRect(0f, 0f, w, h) }
         // The ground: Quiet and Tide on the night's own dark; Sky on the real sky
         when (style) {
             Night.Style.SKY -> sky(c, w, h, alt, sun.azimuth, t)
@@ -111,8 +118,9 @@ class NightView(ctx: Context) : View(ctx) {
         if (style == Night.Style.TIDE) tide(c, w, h, t)
         if (countdown) dawnNear(c, w, h, now)
         if (moonOn && alt < Heavens.HORIZON) moon(c, w, h, now)
-        time(c, w, h, crease, now)
-        if (countdown) arc(c, w, h, crease, now)
+        time(c, w, whole, crease, now)
+        if (countdown) arc(c, w, whole, crease, now)
+        if (half) { c.restore(); p.shader = null; p.color = 0xFF050706.toInt(); c.drawRect(0f, h, w, whole, p) }
         if (moving()) postInvalidateDelayed(42)
     }
 
@@ -193,8 +201,10 @@ class NightView(ctx: Context) : View(ctx) {
         if (ring - now > 16 * 3_600_000L) return
         val start = countStart(ring, now)
         val f = ((now - start).toFloat() / (ring - start).coerceAtLeast(1)).coerceIn(0f, 1f)
-        val cy = if (crease) h * 0.46f else h * 0.62f
-        val r = min(w * 0.36f, if (crease) h * 0.2f else h * 0.22f)
+        // Half-folded, the night's arc rises out of the crease itself
+        val up = gather.foldOr(h)
+        val cy = gather.between(if (crease) h * 0.46f else h * 0.62f, up - context.px(18))
+        val r = gather.between(min(w * 0.36f, if (crease) h * 0.2f else h * 0.22f), min(w * 0.3f, up * 0.35f))
         val box = RectF(w / 2 - r, cy - r, w / 2 + r, cy + r)
         p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND
         p.strokeWidth = context.px(1).toFloat()
@@ -254,8 +264,9 @@ class NightView(ctx: Context) : View(ctx) {
         p.color = withAlpha(ink, 0.62f * dim * (1f - 0.22f * dusk))
         p.typeface = Kit.display(context)
         p.textAlign = Paint.Align.CENTER
-        p.textSize = min(w * 0.30f, h * (if (crease) 0.14f else 0.24f))
-        val y = h * (if (crease) 0.20f else 0.30f) + dy
+        val up = gather.foldOr(h)
+        p.textSize = gather.between(min(w * 0.30f, h * (if (crease) 0.14f else 0.24f)), min(w * 0.30f, up * 0.35f))
+        val y = gather.between(h * (if (crease) 0.20f else 0.30f), up * 0.40f) + dy
         c.drawText(LocalTime.now().format(fmt), w / 2f + dx, y, p)
         if (caption.isNotEmpty()) {
             p.typeface = Kit.sans(context, 450)

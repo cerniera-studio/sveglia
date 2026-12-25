@@ -63,6 +63,7 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         drawnFor = Configuration(resources.configuration)
+        Flex.forTests(this)
         render()
         // Back after Android cleared Sveglia from memory: the open sheet first, and nothing opened twice
         if (saved != null) {
@@ -79,6 +80,8 @@ class MainActivity : Activity() {
                         ?.takeIf { it.size == 4 }?.let { android.graphics.Rect(it[0], it[1], it[2], it[3]) }
                 startForegroundService(Intent(this, RingService::class.java).setAction(RingService.PREVIEW))
             }
+            // Tests only, debug builds: the next alarm rings now, by the road a real one takes
+            "ring" -> if (Flex.debuggable(this)) Alarms.next(this)?.let { startForegroundService(Intent(this, RingService::class.java).setAction(AlarmReceiver.RING).putExtra("id", it.id)) }
             // Tests: the next alarm's one-day exemption
             "deroga" -> Alarms.next(this)?.let { derogate(it.id) }
             "bedside" -> {
@@ -101,7 +104,8 @@ class MainActivity : Activity() {
 
     /** Coming back from a picker leaves an open sheet as it was. */
     override fun onResume() {
-        super.onResume(); Alarms.schedule(this); if (editing == null) render()
+        // The bedside clock keeps to the dark; back here the phone's own light or dark setting holds
+        super.onResume(); Kit.follow(this); Alarms.schedule(this); if (editing == null) render()
         // While Sveglia is open, the sky follows the phone (never in the background)
         Daylight.follow(this) { moved -> if (moved && editing == null) render() }
         readSleep()
@@ -239,6 +243,7 @@ class MainActivity : Activity() {
             "The rain" to "The line at the ring, Mattina and Diurno read one forecast, Cielo's, for Cielo's place, so they say the same thing. The percentages and the source are under Diagnostics.",
             "Last night's sleep" to "Mattina can show last night from Samsung Health, read through Health Connect on the phone and sent nowhere. Samsung's sleep score isn't shared with Health Connect, so Sveglia shows the hours and the deep sleep. The row appears once your watch has synced; if that happens while Mattina is open, it is added then.",
             "The fold" to "The sun rises out of the hinge: from the foot of the cover screen, or up the crease when open. Folding or unfolding the phone stops the alarm, because the hand that moves the hinge is awake.",
+            "Half-folded" to "Stood like a small laptop, the bedside clock keeps to the upright half and the flat half rests dark. Touch it and the next alarm and a timer rise there, then sink away. When the alarm rings, two large keys lie on the flat half: touch Snooze, or press and hold Stop.",
         )), px(22))
 
         // Permissions, only when something is missing (Giulietta)

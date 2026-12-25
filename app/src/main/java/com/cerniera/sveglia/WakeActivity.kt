@@ -26,6 +26,9 @@ import java.time.format.DateTimeFormatter
  * The wake screen, over the lock screen. During the dawn it is only sky, sun and time, the screen
  * brightening with it. Once it rings: tap anywhere to snooze for nine minutes; fold or unfold the
  * phone to stop, because the hand that moves the hinge is awake.
+ *
+ * Half-folded (flex mode, 25 Dec 2026) the sky and the time keep to the upright half, and two large
+ * keys lie on the flat one: Snooze at a touch, Stop only when it is pressed and held.
  */
 class WakeActivity : Activity(), Hinge.Listener {
     private lateinit var clock: ClockView
@@ -37,6 +40,13 @@ class WakeActivity : Activity(), Hinge.Listener {
     private val h = Handler(Looper.getMainLooper())
     private var wide = false
     private var shared = false
+    private lateinit var keys: LinearLayout
+    private lateinit var snoozeKey: Slab
+    private lateinit var stopKey: Slab
+    private lateinit var posture: Posture
+    private val flexed get() = posture.crease != null
+    /** Dawn, half-folded: when the one key was last asked for. */
+    private var askedAt = 0L
     private val onLive: () -> Unit = { h.post { update() } }
 
     override fun onCreate(saved: Bundle?) {
@@ -66,6 +76,26 @@ class WakeActivity : Activity(), Hinge.Listener {
         controls.addView(snoozeBtn, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = px(12) })
         controls.addView(stopBtn)
 
+        snoozeKey = Slab(this, "Snooze", "Nine minutes", bright = true, hold = false) { RingService.send(this, RingService.SNOOZE) }
+        stopKey = Slab(this, "Stop", "Press and hold", bright = false, hold = true) { RingService.send(this, RingService.STOP) }
+        keys = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; visibility = View.GONE
+            // Snooze is the larger and the nearer to a left hand or a right: it is what a half-asleep hand wants
+            addView(snoozeKey, LinearLayout.LayoutParams(0, -1, 1.5f).apply { marginEnd = px(18) })
+            addView(stopKey, LinearLayout.LayoutParams(0, -1, 1f))
+        }
+        Flex.forTests(this)
+        posture = Posture(this, clock) { crease ->
+            clock.fold = crease?.top?.toFloat() ?: 0f; mattina.fold = clock.fold
+            if (crease != null) {
+                val foot = maxOf(clock.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars())?.bottom ?: 0, px(12))
+                keys.layoutParams = FrameLayout.LayoutParams(-1, clock.height - crease.bottom - px(36) - foot - px(20)).apply {
+                    topMargin = crease.bottom + px(36); marginStart = px(28); marginEnd = px(28)
+                }
+            }
+            update()
+        }
+
         mattina = MattinaView(this).apply { alpha = 0f }
         setContentView(FrameLayout(this).apply {
             addView(clock, FrameLayout.LayoutParams(-1, -1))
@@ -74,6 +104,7 @@ class WakeActivity : Activity(), Hinge.Listener {
                 mattina.bottomInset = insets.getInsets(WindowInsets.Type.systemBars()).bottom
                 v.onApplyWindowInsets(insets)
             }
+            addView(keys, FrameLayout.LayoutParams(-1, -2))
             addView(controls, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = px(56) })
         })
         // The sky runs behind transparent bars. Hiding them would make Android's one-time
@@ -82,6 +113,9 @@ class WakeActivity : Activity(), Hinge.Listener {
         window.statusBarColor = 0; window.navigationBarColor = 0
         clock.setOnTouchListener { _, e -> if (e.actionMasked == MotionEvent.ACTION_UP) tapped(); true }
     }
+
+    override fun onStart() { super.onStart(); posture.start() }
+    override fun onStop() { posture.stop(); super.onStop() }
 
     override fun onResume() {
         super.onResume()
@@ -115,7 +149,7 @@ class WakeActivity : Activity(), Hinge.Listener {
         clock.dawn = p
         clock.breathing = Live.phase == Live.Phase.RING
         clock.caption = when (Live.phase) {
-            Live.Phase.RING -> Live.morning.ifEmpty { "Tap to snooze · fold to stop" }
+            Live.Phase.RING -> Live.morning.ifEmpty { if (flexed) "Tap to snooze · fold shut to stop" else "Tap to snooze · fold to stop" }
             else -> Alarms.get(this, Live.id)?.label?.takeIf { it.isNotBlank() }
                 ?: "Alarm at " + DateTimeFormatter.ofPattern("HH:mm").format(Instant.ofEpochMilli(Live.ringAt).atZone(ZoneId.systemDefault()))
         }
@@ -123,8 +157,22 @@ class WakeActivity : Activity(), Hinge.Listener {
         snoozeBtn.visibility = if (ringing) View.VISIBLE else View.GONE
         stopBtn.text = if (ringing) "Stop" else "I'm awake: skip the alarm"
         window.attributes = window.attributes.apply { screenBrightness = Dawn.brightness(p) }
+        lay(ringing)
         // Giulietta: once ringing, the controls are part of the screen; during the dawn they wait for a touch
         if (Live.phase == Live.Phase.RING && controls.alpha < 1f) controls.animate().alpha(1f).setDuration(Kit.SETTLE).start()
+    }
+
+    /** Which controls are out: the pills as they always were, or half-folded the keys on the flat half. */
+    private fun lay(ringing: Boolean) {
+        controls.visibility = if (flexed) View.GONE else View.VISIBLE
+        val out = flexed && (ringing || System.currentTimeMillis() - askedAt < DAWN_KEY_MS)
+        snoozeKey.visibility = if (ringing) View.VISIBLE else View.GONE
+        if (ringing) stopKey.say("Stop", "Press and hold") else stopKey.say("I'm awake", "Hold to skip the alarm")
+        if (out && keys.visibility != View.VISIBLE) {
+            keys.visibility = View.VISIBLE; keys.alpha = 0f; keys.translationY = -px(18).toFloat()
+            keys.animate().alpha(1f).translationY(0f).setDuration(Flex.GATHER).setInterpolator(Kit.ease).withEndAction(null).start()
+            keys.postDelayed({ Flex.record(this, if (ringing) "ringing" else "dawn", posture.crease, clock, mapOf("low snooze" to snoozeKey, "low stop" to stopKey)) }, 700)
+        } else if (!out && keys.visibility == View.VISIBLE) { keys.animate().cancel(); keys.visibility = View.GONE }
     }
 
     /** Mattina: the morning under the time, until a touch, Back, or three quiet minutes. */
@@ -135,13 +183,14 @@ class WakeActivity : Activity(), Hinge.Listener {
         clock.dawn = 1f
         clock.breathing = false
         clock.caption = java.time.LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE d MMMM", java.util.Locale.UK))
-        controls.visibility = View.GONE
+        controls.visibility = View.GONE; keys.visibility = View.GONE
         window.attributes = window.attributes.apply { screenBrightness = Dawn.brightness(1f) }
         mattina.ink = clock.inkNow
         val p = Live.page
         if (p != null && mattina.page !== p) {
             mattina.page = p
             mattina.animate().alpha(1f).setDuration(Kit.SETTLE).start()
+            Flex.record(this, "mattina", posture.crease, clock, emptyMap())
         }
     }
 
@@ -155,7 +204,7 @@ class WakeActivity : Activity(), Hinge.Listener {
         when (Live.phase) {
             Live.Phase.MORNING -> Live.end(snoozed = false)
             Live.Phase.RING -> RingService.send(this, RingService.SNOOZE)
-            else -> {
+            else -> if (flexed) { askedAt = System.currentTimeMillis(); update() } else {
                 controls.animate().alpha(1f).setDuration(Kit.QUICK).start()
                 h.postDelayed({ if (Live.phase == Live.Phase.DAWN) controls.animate().alpha(0f).setDuration(Kit.SETTLE).start() }, Kit.RECEDE_MS)
             }
@@ -174,5 +223,10 @@ class WakeActivity : Activity(), Hinge.Listener {
         if (nowWide != wide && ringing()) RingService.send(this, RingService.STOP)
         wide = nowWide
         clock.invalidate(); mattina.invalidate()
+    }
+
+    private companion object {
+        /** Long enough to find the key and hold it. */
+        const val DAWN_KEY_MS = 7000L
     }
 }

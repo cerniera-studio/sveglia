@@ -26,6 +26,9 @@ class MattinaView(ctx: Context) : View(ctx) {
     /** The time's ink (from [ClockView]), so the page reads on the same sky. */
     var ink = 0xFFF6F1E6.toInt()
         set(v) { if (v != field) { field = v; invalidate() } }
+    /** Flex mode: where the crease lies in the view; 0 in every other posture. */
+    var fold = 0f
+        set(v) { field = v; invalidate() }
     var bottomInset = 0
         set(v) { field = v; invalidate() }
 
@@ -68,11 +71,11 @@ class MattinaView(ctx: Context) : View(ctx) {
     /** Where the page may draw: below the time's caption, above the foot or the crease. */
     private fun room(): Pair<Float, Float> {
         val w = width.toFloat(); val h = height.toFloat()
-        val crease = Hinge.unfolded(context) && w > h
+        val crease = fold > 0f || Hinge.unfolded(context) && w > h
         // The time's baseline as ClockView draws it, plus its caption, plus air
         val timeY = h * (if (crease) 0.20f else 0.30f)
         val top = timeY + 72 * dp
-        val bottom = if (crease) h / 2f - 20 * dp else h - bottomInset - 28 * dp
+        val bottom = if (crease) (if (fold > 0f) fold else h / 2f) - 20 * dp else h - bottomInset - 28 * dp
         return top to bottom
     }
 

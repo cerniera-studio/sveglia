@@ -179,10 +179,9 @@ class ChronoDial(ctx: Context) : View(ctx) {
  * the screen, receding 3.2 s after. [label] says what it does now.
  */
 @SuppressLint("ViewConstructor")
-class Pusher(ctx: Context, var label: String, private val onPush: () -> Unit) : View(ctx) {
+class Pusher(ctx: Context, var label: String, val onPush: () -> Unit) : View(ctx) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private var lit = 0.35f
-    var big = false
 
     init {
         isClickable = true
@@ -205,13 +204,13 @@ class Pusher(ctx: Context, var label: String, private val onPush: () -> Unit) : 
     override fun onDraw(c: Canvas) {
         val r = RectF(0f, 0f, width.toFloat(), height.toFloat())
         val rad = min(width, height) / 2f
-        p.style = Paint.Style.FILL; p.color = withAlpha(Kit.CHAMPAGNE, if (big) 0.9f else 0.18f + 0.72f * lit)
+        p.style = Paint.Style.FILL; p.color = withAlpha(Kit.CHAMPAGNE, 0.18f + 0.72f * lit)
         c.drawRoundRect(r, rad, rad, p)
-        if (lit > 0.6f || big) {
+        if (lit > 0.6f) {
             p.color = Kit.GROUND; p.textAlign = Paint.Align.CENTER; p.typeface = Kit.sans(context, 600)
-            p.textSize = if (big) context.px(18).toFloat() else context.px(11).toFloat()
-            p.alpha = (255 * if (big) 1f else ((lit - 0.6f) / 0.4f).coerceIn(0f, 1f)).roundToInt()
-            if (big || width > height) c.drawText(label, r.centerX(), r.centerY() + p.textSize * 0.35f, p)
+            p.textSize = context.px(11).toFloat()
+            p.alpha = (255 * ((lit - 0.6f) / 0.4f).coerceIn(0f, 1f)).roundToInt()
+            if (width > height) c.drawText(label, r.centerX(), r.centerY() + p.textSize * 0.35f, p)
             else { c.save(); c.rotate(90f, r.centerX(), r.centerY()); c.drawText(label, r.centerX(), r.centerY() + p.textSize * 0.35f, p); c.restore() }
         }
     }
