@@ -61,7 +61,7 @@ class BedsideTray(ctx: Context, private val changed: () -> Unit, private val mov
     private val sink = Runnable { lower() }
     private val tick = object : Runnable { override fun run() { count(); postDelayed(this, 500) } }
     private var counting: Pair<TextView, Int>? = null
-    private val onChrono: () -> Unit = { if (up) timer() }
+    private val onChrono: () -> Unit = { if (up) { timer(); note() } }
 
     init { visibility = View.GONE }
 
@@ -180,16 +180,19 @@ class BedsideTray(ctx: Context, private val changed: () -> Unit, private val mov
         val keys = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         fun apply(d: Deroga?) { Alarms.derogate(context, a.id, d); changed(); alarm(); note() }
         lateinit var set: Slab
+        lateinit var drum: RollDial
         fun describe() {
             val asIs = chosen == offered
             shift.text = if (silent && asIs) "Not ringing $on" else Deroga.shift(a.time, chosen)
-            set.say(if (asIs && !silent) "Rings at ${Deroga.clock(chosen)}" else "Ring at ${Deroga.clock(chosen)}", "")
+            set.say(if (!asIs) "Ring at ${Deroga.clock(chosen)}" else if (silent) "Not ringing" else "Rings at ${Deroga.clock(chosen)}", "")
             // Nothing to set until the drum has moved: the key says what stands, and waits
-            set.isEnabled = !asIs || silent
-            set.alpha = if (set.isEnabled) 1f else 0.5f
+            set.isEnabled = !asIs
+            set.alpha = if (asIs) 0.5f else 1f
+            // Let off, the hour under the needle isn't one that will ring: it stands back until it is rolled
+            drum.alpha = if (silent && asIs) 0.4f else 1f
         }
-        set = Slab(context, "Ring", "", bright = true, hold = false, small = true) { if (chosen != offered || silent) apply(Deroga(date, chosen)) }
-        val drum = RollDial(context, stops, a.time, chosen) { t: LocalTime -> chosen = t; describe() }
+        set = Slab(context, "Ring", "", bright = true, hold = false, small = true) { if (chosen != offered) apply(Deroga(date, chosen)) }
+        drum = RollDial(context, stops, a.time, chosen) { t: LocalTime -> chosen = t; describe() }
         col.addView(drum, LinearLayout.LayoutParams(-1, -2))
         describe()
         keys.addView(set, LinearLayout.LayoutParams(0, px(56), 1.15f))
@@ -256,8 +259,8 @@ class BedsideTray(ctx: Context, private val changed: () -> Unit, private val mov
         orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
         background = rounded(0xFF161E1A.toInt(), px(22).toFloat(), withAlpha(Kit.Fixed.IVORY, 0.12f), px(1))
         contentDescription = "$m minute timer"
-        addView(text("$m", 34f, Kit.Fixed.IVORY, displayFace = true))
-        addView(text("MIN", 10.5f, Kit.Fixed.CHAMPAGNE, 600).apply { letterSpacing = 0.18f; setPadding(0, px(4), 0, 0) })
+        addView(text("$m", 34f, Kit.Fixed.IVORY, displayFace = true).apply { gravity = Gravity.CENTER })
+        addView(text("MIN", 10.5f, Kit.Fixed.CHAMPAGNE, 600).apply { letterSpacing = 0.18f; gravity = Gravity.CENTER; setPadding(px(2), px(4), 0, 0) })
         isClickable = true
         setOnClickListener { it.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM); onTap() }
         pressable()

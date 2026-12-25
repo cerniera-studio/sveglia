@@ -11,6 +11,7 @@ fail() { echo "::error::flex $*" | tee -a $out; }
 for i in $(seq 1 60); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done; sleep 40
 adb install -r "$(ls app/build/outputs/apk/debug/*.apk | head -1)"
 adb shell settings put global hide_error_dialogs 1
+adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS
 adb shell appops set $PKG USE_FULL_SCREEN_INTENT allow; adb shell appops set $PKG SYSTEM_ALERT_WINDOW allow
 adb shell settings put system accelerometer_rotation 0
@@ -23,6 +24,7 @@ seed() {  # one alarm at 07:00 every day; "none" for no alarm
   adb shell am force-stop $PKG </dev/null; adb shell run-as $PKG mkdir -p shared_prefs </dev/null
   local a='[{&quot;id&quot;:1,&quot;h&quot;:7,&quot;m&quot;:0,&quot;days&quot;:[1,2,3,4,5,6,7],&quot;label&quot;:&quot;&quot;,&quot;dawn&quot;:20,&quot;on&quot;:true}]'; [ "$1" = none ] && a='[]'
   printf '%s' "<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map><string name=\"alarms\">$a</string></map>" | adb exec-in run-as $PKG sh -c "cat > shared_prefs/sveglia.xml"
+  adb shell run-as $PKG rm -f shared_prefs/cronografo.xml </dev/null
 }
 stored() { adb shell run-as $PKG cat shared_prefs/sveglia.xml </dev/null | tr -d '\r' | sed 's/&quot;/"/g'; }
 lay() { timeout 15 adb shell run-as $PKG cat files/flex-layout.json 2>/dev/null </dev/null; }
@@ -127,11 +129,11 @@ sleep 1; shot chrono-flat-again; adb shell am force-stop $PKG
 # -- the screen saver
 hinge 180; seed; adb shell run-as $PKG rm -f files/flex-layout.json files/dream.txt
 adb shell settings put secure screensaver_enabled 1; adb shell settings put secure screensaver_components $PKG/.Nightstand
-adb shell am start -n com.android.systemui/.Somnambulator >/dev/null 2>&1; sleep 6; shot dream-flat
+adb root >/dev/null; sleep 4; adb wait-for-device; hinge 180; { adb shell cmd dreams start-dreaming; adb shell dumpsys dreams | head -30; } > shots/dream.txt 2>&1; sleep 6; shot dream-flat
 adb shell run-as $PKG cat files/dream.txt >> $out 2>&1
 hinge 90; becomes screensaver True && note "the screen saver knows it is half-folded" || fail "the screen saver never learnt the posture"
 sleep 1; shot dream-half; hinge 180; becomes screensaver False && note "and flat again" ; sleep 1; shot dream-flat-again
-adb shell input keyevent KEYCODE_WAKEUP; sleep 1; adb shell am force-stop $PKG
+adb shell cmd dreams stop-dreaming; adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard; sleep 2; adb shell am force-stop $PKG
 
 # ==== half open like a book: nothing changes ====
 adb shell settings put system user_rotation 0; sleep 2; seed; main --es open bedside; sleep 3; hinge 90; sleep 3; shot bedside-book

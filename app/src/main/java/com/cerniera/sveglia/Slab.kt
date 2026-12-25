@@ -79,6 +79,7 @@ class Slab(ctx: Context, private var title: String, private var sub: String, pri
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (!isEnabled) return true
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
@@ -101,7 +102,7 @@ class Slab(ctx: Context, private var title: String, private var sub: String, pri
     }
 
     override fun performAccessibilityAction(action: Int, args: Bundle?): Boolean {
-        if (action == AccessibilityNodeInfo.ACTION_CLICK) { act(); return true }
+        if (action == AccessibilityNodeInfo.ACTION_CLICK && isEnabled) { act(); return true }
         return super.performAccessibilityAction(action, args)
     }
 

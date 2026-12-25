@@ -362,7 +362,8 @@ class CronografoActivity : Activity() {
             addView(hand, LinearLayout.LayoutParams(0, -1, 1f).apply { marginEnd = px(24) })
             addView(scroll, LinearLayout.LayoutParams(0, -1, 1f))
         }
-        val ground = if (Kit.dark) 0xFF080B0A.toInt() else Kit.RAISED
+        // A shade below the dial's ground by day as by night, so the cards and keys stand up from it
+        val ground = if (Kit.dark) 0xFF080B0A.toInt() else 0xFFDAD2C2.toInt()
         val root = object : FrameLayout(this) {
             private val p = Paint()
             init { setWillNotDraw(false) }
@@ -421,22 +422,32 @@ class CronografoActivity : Activity() {
     private fun hour(at: Long) = java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault()).toLocalTime().let { "%02d:%02d".format(it.hour, it.minute) }
 
     private val lengths = listOf(1, 3, 5, 10, 15, 30, 60)
-    private fun lengthNames() = lengths.map { if (it == 60) "1 h" else "$it min" }
+
+    /** The common lengths in one row, all of them in sight: no scrolling with a floury hand. */
+    private fun minuteKeys(pick: (Int) -> Unit) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        lengths.forEachIndexed { i, m ->
+            addView(text("$m", 15f, Kit.INK, 500).apply {
+                gravity = Gravity.CENTER; contentDescription = if (m == 60) "1 hour" else "$m min"
+                background = com.cerniera.kit.rounded(Kit.RAISED, px(22).toFloat(), Kit.HAIRLINE, px(1))
+                setOnClickListener { it.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM); pick(m) }
+            }, LinearLayout.LayoutParams(0, px(48), 1f).apply { if (i > 0) marginStart = px(5) })
+        }
+    }
 
     private fun timerBench(b: LinearLayout) {
         fun add(v: View, top: Int = 0) = b.addView(v, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(top) })
         val list = Chrono.timers(this)
         if (list.isEmpty()) {
             val drums = LengthDial(this, lengthChosen) { lengthChosen = it; dial?.let { d -> fill(d, System.currentTimeMillis()) }; sides() }
-            add(Chips(this, lengthNames(), lengths.indexOfFirst { it * 60_000L == lengthChosen }) { i ->
-                lengthChosen = lengths[i] * 60_000L; drums.set(lengthChosen); dial?.let { d -> fill(d, System.currentTimeMillis()) }; sides()
-            })
-            add(drums, 16)
+            add(minuteKeys { m -> lengthChosen = m * 60_000L; drums.set(lengthChosen); dial?.let { d -> fill(d, System.currentTimeMillis()) }; sides() })
+            add(drums, 14)
+            add(text("Minutes above, or roll the drums, then Start.", 12.5f, Kit.MUTED).apply { setPadding(px(4), 0, 0, 0) }, 12)
             return
         }
         add(timersCard(list))
-        add(eyebrow("Start another"))
-        add(Chips(this, lengthNames(), -1) { i -> Chrono.begin(this, lengths[i] * 60_000L); render() })
+        add(eyebrow("Start another · minutes"))
+        add(minuteKeys { m -> Chrono.begin(this, m * 60_000L); render() })
         add(text("Hold a timer for +1 min, reset or remove.", 12.5f, Kit.MUTED).apply { setPadding(px(4), 0, 0, 0) }, 12)
     }
 
@@ -602,7 +613,8 @@ class CronografoActivity : Activity() {
                     .mapNotNull { (k, v) -> box(v)?.let { "\"$k\": $it" } }.joinToString(", ")
                 val json = "{\"face\": \"${face.name}\", \"half\": ${crease != null}, \"rotation\": ${display?.rotation ?: 0}, \"origin\": [${o[0]}, ${o[1]}], \"view\": [${root.width}, ${root.height}], \"parts\": {$parts}}"
                 runCatching { java.io.File(filesDir, "chrono-layout.json").writeText(json) }
-                Flex.record(this@CronografoActivity, "cronografo", crease, root, mapOf("high dial" to dial, "low top" to keys?.first, "low bottom" to keys?.second, "low bench" to bench))
+                if (crease != null) root.postDelayed({ if (root.isAttachedToWindow) Flex.record(this@CronografoActivity, "cronografo", crease, root, mapOf("high dial" to dial, "low top" to keys?.first, "low bottom" to keys?.second, "low bench" to bench)) }, 600)
+                else Flex.record(this@CronografoActivity, "cronografo", null, root, emptyMap())
             }
         })
     }
