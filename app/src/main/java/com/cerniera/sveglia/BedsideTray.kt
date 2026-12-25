@@ -225,7 +225,7 @@ class BedsideTray(ctx: Context, private val changed: () -> Unit, private val mov
             lengths.chunked(3).forEachIndexed { r, trio ->
                 val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
                 trio.forEachIndexed { i, m ->
-                    val key = minutes(m) { Chrono.begin(context, m * 60_000L) }
+                    val key = minutes(m) { Chrono.begin(context, m * 60_000L); timer(); note() }
                     row.addView(key, LinearLayout.LayoutParams(0, px(96), 1f).apply { if (i > 0) marginStart = px(10) })
                     named["timer $m"] = key
                 }
@@ -243,9 +243,11 @@ class BedsideTray(ctx: Context, private val changed: () -> Unit, private val mov
         val keys = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         val more = Slab(context, "+1 min", "", bright = true, hold = false, small = true) {
             if (t.ringing) TimerRing.send(context, TimerRing.MORE) else Chrono.put(context, Chrono.addMinute(Chrono.timers(context).firstOrNull { it.id == t.id } ?: t, System.currentTimeMillis()))
+            timer(); note()
         }
         val end = Slab(context, if (t.ringing) "Stop" else "Cancel", "", bright = false, hold = false, small = true) {
             if (t.ringing) TimerRing.send(context, TimerRing.STOP) else Chrono.remove(context, t.id)
+            timer(); note()
         }
         keys.addView(more, LinearLayout.LayoutParams(0, px(56), 1f))
         keys.addView(end, LinearLayout.LayoutParams(0, px(56), 1f).apply { marginStart = px(12) })
