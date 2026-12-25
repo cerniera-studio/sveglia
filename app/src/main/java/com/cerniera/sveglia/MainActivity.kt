@@ -104,7 +104,7 @@ class MainActivity : Activity() {
             "faces" -> if (Flex.debuggable(this)) window.decorView.postDelayed({
                 val words = mutableListOf<android.widget.TextView>()
                 fun walk(v: View) { if (v is android.widget.TextView) words += v; if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i)) }
-                walk(findViewById(android.R.id.content))
+                walk(findViewById(android.R.id.content)); words.retainAll { it.isShown }
                 words.forEach { it.paint.typeface = android.graphics.Typeface.DEFAULT; it.invalidate() }
                 fun wrong() = words.count { it.paint.typeface === android.graphics.Typeface.DEFAULT }
                 val before = wrong()
@@ -306,13 +306,18 @@ class MainActivity : Activity() {
         if (!Settings.canDrawOverlays(this)) missing += Row(this, "Allow Sveglia to appear on top", "So the alarm screen opens by itself when the time comes, even while you're using the phone", endValue("›", Kit.WARN)) {
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
         }
-        if (missing.isNotEmpty()) {
+        fun access() {
+            if (missing.isEmpty()) return
             s.section("Access", Tier.ACCESS)
             s.add(Card(this).apply { missing.forEach { row(it) } })
         }
+        // On the turned cover there is height for one or the other. The alarms are what the page is for, not a
+        // setting, so there they come first; the settings keep the family's order, Access before the rest
+        val short = panes.wide && resources.configuration.screenHeightDp < 480 && list.isNotEmpty()
+        if (!short) access()
 
         // The alarms
-        s.section("Alarms", Tier.APP)
+        if (short) s.section("Alarms") else s.section("Alarms", Tier.APP)
         var firstAlarm: Row? = null
         if (list.isNotEmpty()) {
             val c = Card(this)
@@ -329,6 +334,7 @@ class MainActivity : Activity() {
             }
             s.add(c)
         }
+        if (short) access()
 
         // Cronografo, Sveglia's second face: timers and the stopwatch (23 Nov 2026)
         s.section("Cronografo", Tier.APP)

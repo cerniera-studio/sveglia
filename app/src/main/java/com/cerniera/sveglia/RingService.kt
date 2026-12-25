@@ -211,6 +211,8 @@ class RingService : Service() {
     }
 
     private fun stop(snooze: Boolean) {
+        // Closed in the middle of a ring and not yet back: the one still owed is the one meant
+        if (Live.phase == Live.Phase.IDLE) Alarms.owed(this)?.let { (id, at) -> Live.id = id; Live.ringAt = at }
         val id = Live.id
         hush()
         if (id >= 0) Alarms.safe(this)

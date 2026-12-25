@@ -22,7 +22,7 @@ seed() {
   adb shell "run-as $PKG mkdir -p shared_prefs; cat /data/local/tmp/seed.xml | run-as $PKG sh -c 'cat > shared_prefs/sveglia.xml'" </dev/null
   adb shell am start -W -n $PKG/.MainActivity $2 >/dev/null 2>&1 </dev/null
 }
-at() { adb shell date -d "@$(( $(adb shell date +%s | tr -d '\r') + $1 * 60 ))" +'%H %M' </dev/null | tr -d '\r'; }  # MINUTES from now
+at() { adb shell "date -d @$(( $(adb shell date +%s </dev/null | tr -d '\r') + $1 * 60 )) '+%H %M'" </dev/null | tr -d '\r'; }  # MINUTES from now
 alarm() { set -- $1 $2 $3 "$4" "$5"; echo "{\"id\":$1,\"h\":$((10#$2)),\"m\":$((10#$3)),\"days\":[$4],\"label\":\"\",\"dawn\":0,\"on\":true$5}"; }
 DAILY=1,2,3,4,5,6,7
 on() { prefs | python3 -c "import sys,re,json;t=sys.stdin.read();a=json.loads(re.search(r'name=\"alarms\">(.*?)</string>',t).group(1));print([x['on'] for x in a if x['id']==$1][0])"; }
@@ -51,7 +51,7 @@ adb shell run-as $PKG rm -f files/crash.txt </dev/null
 # -- the page stands where it was left
 adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity >/dev/null </dev/null; sleep 3
 for i in 1 2 3; do adb shell input swipe 500 1500 500 500 300 </dev/null; sleep 1; done
-where() { adb shell uiautomator dump /sdcard/u.xml >/dev/null </dev/null; adb shell cat /sdcard/u.xml </dev/null | tr '>' '\n' | grep -m1 'text="Bedside clock"\|text="Mattina"\|text="Diurno by day"' | grep -o 'text="[^"]*"\|bounds="[^"]*"' | tr '\n' ' '; }
+where() { adb shell uiautomator dump /sdcard/u.xml >/dev/null </dev/null; adb shell cat /sdcard/u.xml </dev/null | tr '>' '\n' | grep -o 'text="[A-Za-z][^"0-9]*".*bounds="[^"]*"' | sed 's/ resource-id.* bounds=/ /' | tail -4 | tr '\n' ' '; }
 A=$(where); adb shell input keyevent KEYCODE_HOME; sleep 2; adb shell am start -n $PKG/.MainActivity >/dev/null </dev/null; sleep 3; B=$(where)
 [ -n "$A" ] && [ "$A" = "$B" ] && note "the page is where it was left ($A)" || fail "the page moved: '$A', then '$B'"
 
