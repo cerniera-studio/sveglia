@@ -145,7 +145,8 @@ class MainActivity : Activity() {
         super.onConfigurationChanged(c); Kit.follow(this)
         val was = drawnFor; drawnFor = Configuration(c)
         val open = editing?.takeIf { !it.closing }
-        if (open != null && sameWindow(was, c)) return
+        // Only a taskbar came or went: the page follows that by itself, and isn't drawn again
+        if (sameWindow(was, c) && (open != null || panes.wide == (c.screenWidthDp > c.screenHeightDp || c.smallestScreenWidthDp >= 600))) return
         // Drawing the page again takes an open sheet with it, so it is put back just as it was
         val alarm = drafting.takeIf { open != null }?.also { it.place.note(this, open!!) }
         val roll = rolling.takeIf { open != null }

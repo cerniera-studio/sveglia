@@ -12,7 +12,6 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.view.ViewTreeObserver
 import android.view.WindowInsets
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -159,7 +158,8 @@ class CronografoActivity : Activity() {
         super.onConfigurationChanged(c); Kit.follow(this)
         val was = drawnFor; drawnFor = Configuration(c)
         val open = sheet?.takeIf { !it.closing }
-        if (open != null && sameWindow(was, c)) return
+        // Only a taskbar came or went: the page follows that by itself, and isn't drawn again
+        if (sameWindow(was, c) && (open != null || crease != null || wide(c) == drawnWide)) return
         val add = adding.takeIf { open != null }?.also { it.place.note(this, open!!) }
         val held = holding.takeIf { open != null }
         sheet = null; adding = null; holding = null
@@ -204,13 +204,15 @@ class CronografoActivity : Activity() {
 
     // ---- Pages ------------------------------------------------------------------------------------
 
+    private var drawnWide = false
+    private fun wide(c: Configuration) = c.screenWidthDp > c.screenHeightDp || c.smallestScreenWidthDp >= 600
+
     private fun render() {
         window.statusBarColor = Kit.GROUND; window.navigationBarColor = Kit.GROUND; Legible.bars(this, Kit.dark)
         pushers.clear(); listLines.clear(); sideLines.clear(); bench = null; keys = null
         val now = System.currentTimeMillis()
         val d = ChronoDial(this).also { dial = it; fill(it, now) }
-        val cfg = resources.configuration
-        val wide = cfg.screenWidthDp > cfg.screenHeightDp || cfg.smallestScreenWidthDp >= 600
+        val wide = wide(resources.configuration).also { drawnWide = it }
         val root: View = when {
             crease != null -> worktop(d, crease!!)
             wide -> twoPanes(d)
@@ -604,18 +606,17 @@ class CronografoActivity : Activity() {
 
     /** Where the dial and pushers landed, for the four-shape check (files/chrono-layout.json). */
     private fun record(root: View) {
-        root.viewTreeObserver.addOnGlobalLayoutListener(object : ViewTreeObserver.OnGlobalLayoutListener {
-            override fun onGlobalLayout() {
-                if (root.height <= 0) return
-                fun box(v: View?): String? { if (v == null || v.height <= 0 || !v.isShown) return null; val p = IntArray(2); v.getLocationInWindow(p); return "[${p[0]}, ${p[1]}, ${p[0] + v.width}, ${p[1] + v.height}]" }
-                val o = IntArray(2).also { root.getLocationInWindow(it) }
-                val parts = listOf("dial" to dial, "pusher-top" to pushers.getOrNull(0), "pusher-bottom" to pushers.getOrNull(1))
-                    .mapNotNull { (k, v) -> box(v)?.let { "\"$k\": $it" } }.joinToString(", ")
-                val json = "{\"face\": \"${face.name}\", \"half\": ${crease != null}, \"rotation\": ${display?.rotation ?: 0}, \"origin\": [${o[0]}, ${o[1]}], \"view\": [${root.width}, ${root.height}], \"parts\": {$parts}}"
-                runCatching { java.io.File(filesDir, "chrono-layout.json").writeText(json) }
-                if (crease != null) root.postDelayed({ if (root.isAttachedToWindow) Flex.record(this@CronografoActivity, "cronografo", crease, root, mapOf("high dial" to dial, "low top" to keys?.first, "low bottom" to keys?.second, "low bench" to bench)) }, 600)
-                else Flex.record(this@CronografoActivity, "cronografo", null, root, emptyMap())
-            }
-        })
+        // On the page itself, so it goes when the page goes (see Panes.record)
+        root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (root.height <= 0) return@addOnLayoutChangeListener
+            fun box(v: View?): String? { if (v == null || v.height <= 0 || !v.isShown) return null; val p = IntArray(2); v.getLocationInWindow(p); return "[${p[0]}, ${p[1]}, ${p[0] + v.width}, ${p[1] + v.height}]" }
+            val o = IntArray(2).also { root.getLocationInWindow(it) }
+            val parts = listOf("dial" to dial, "pusher-top" to pushers.getOrNull(0), "pusher-bottom" to pushers.getOrNull(1))
+                .mapNotNull { (k, v) -> box(v)?.let { "\"$k\": $it" } }.joinToString(", ")
+            val json = "{\"face\": \"${face.name}\", \"half\": ${crease != null}, \"rotation\": ${display?.rotation ?: 0}, \"origin\": [${o[0]}, ${o[1]}], \"view\": [${root.width}, ${root.height}], \"parts\": {$parts}}"
+            runCatching { java.io.File(filesDir, "chrono-layout.json").writeText(json) }
+            if (crease != null) root.postDelayed({ if (root.isAttachedToWindow) Flex.record(this@CronografoActivity, "cronografo", crease, root, mapOf("high dial" to dial, "low top" to keys?.first, "low bottom" to keys?.second, "low bench" to bench)) }, 600)
+            else Flex.record(this@CronografoActivity, "cronografo", null, root, emptyMap())
+        }
     }
 }

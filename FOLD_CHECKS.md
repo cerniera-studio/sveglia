@@ -39,3 +39,10 @@ Turn the main screen so the crease runs across, and stand the phone half open.
 - [ ] A real alarm: a quick tap on Stop does nothing, holding it stops the alarm, one touch on Snooze snoozes
 - [ ] Cronografo: the dial above, the keys and laps below, and flat again it is as it was
 - [ ] The screen saver, half-folded while charging, keeps above the crease
+
+## Legibility and faults (25 Dec 2026)
+
+- [ ] A real dawn: the sky climbs to full ivory daylight, and the words read all the way up
+- [ ] During the dawn, one touch low on the screen only brings up "I'm awake: skip the alarm"
+- [ ] At night, the bedside clock is readable without being bright (Soft and Clear; Whisper is left as faint as before)
+- [ ] The main page keeps Cerniera's lettering after folding, turning and changing light or dark

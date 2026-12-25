@@ -144,6 +144,16 @@ check "Cronografo, laps" "high dial" "low top" "low bottom" "low bench"
 hinge 180; becomes cronografo False && note "flat again: Cronografo is as it was" || fail "Cronografo stayed in flex mode"
 sleep 1; shot chrono-flat-again; adb shell am force-stop $PKG
 
+# -- every page drawn is let go again: the views alive after many redraws, once the memory is swept
+views() { local p; p=$(adb shell pidof $PKG | tr -d '\r'); for i in 1 2 3; do adb shell run-as $PKG kill -10 $p </dev/null; sleep 1; done; adb shell dumpsys meminfo $PKG </dev/null | tr -d '\r' | grep -o 'Views: *[0-9]*' | grep -o '[0-9]*'; }
+kept() { local a b; a=$(views); for i in $(seq 1 12); do eval "$2" </dev/null >/dev/null 2>&1; sleep 0.7; done; sleep 2; b=$(views)
+  [ -n "$a" ] && [ -n "$b" ] && [ "$b" -lt $((a * 2 + 60)) ] && note "$1: $a views, $b after twelve redraws" || fail "$1: pages are kept in memory, $a views, then $b"; }
+hinge 180; sleep 1; chrono --es demo running --es face stopwatch; sleep 4
+W=$(adb shell wm size | tail -1 | grep -o '[0-9]*x[0-9]*'); L=$(adb shell run-as $PKG cat files/chrono-layout.json </dev/null | python3 -c "import sys,json;print(*json.load(sys.stdin)['parts']['pusher-bottom'])")
+set -- $L; X=$((($1+$3)/2)); Y=$((($2+$4)/2)); kept "Cronografo, a lap at a time" "adb shell input tap $X $Y"
+seed; main; sleep 4; N=0; kept "the main page, light and dark in turn" 'N=$((1-N)); [ $N = 1 ] && adb shell cmd uimode night yes || adb shell cmd uimode night no'
+adb shell cmd uimode night no; sleep 1; adb shell am force-stop $PKG
+
 # -- the screen saver
 hinge 180; seed; adb shell run-as $PKG rm -f files/flex-layout.json files/dream.txt
 adb shell settings put secure screensaver_enabled 1; adb shell settings put secure screensaver_components $PKG/.Nightstand

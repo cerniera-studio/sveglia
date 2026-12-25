@@ -3,7 +3,6 @@ package com.cerniera.sveglia
 import android.app.Activity
 import android.view.Gravity
 import android.view.View
-import android.view.ViewTreeObserver
 import android.view.WindowInsets
 import android.widget.LinearLayout
 import com.cerniera.kit.Kit
@@ -48,9 +47,9 @@ class Panes(private val a: Activity, val screen: Screen) {
      * files/layout.json once laid out; boxes are in window coordinates, origin is where the view starts.
      */
     fun record(root: View, parts: Map<String, View?>) {
-        root.viewTreeObserver.addOnGlobalLayoutListener(object : ViewTreeObserver.OnGlobalLayoutListener {
-            override fun onGlobalLayout() { if (root.height > 0) write(root, parts, "layout.json") }
-        })
+        // On the page itself, so it goes when the page goes. Listening to the window instead kept every
+        // page ever drawn in memory, until Sveglia ran out of it (found 25 Dec 2026)
+        root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> if (root.height > 0) write(root, parts, "layout.json") }
     }
 
     /** One record of where [parts] are now, in files/[file]. */
