@@ -30,7 +30,8 @@ object Morning {
 
     fun calendarAllowed(c: Context) = c.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
     fun showEvent(c: Context) = prefs(c).getBoolean("event", true)
-    fun showWeather(c: Context) = prefs(c).getBoolean("weather", true)
+    /** Not before the first unlock: neither the choice nor the place can be read then, and a guess would be wrong. */
+    fun showWeather(c: Context) = Kept.unlocked(c) && prefs(c).getBoolean("weather", true)
     fun setEvent(c: Context, on: Boolean) = prefs(c).edit().putBoolean("event", on).apply()
     fun setWeather(c: Context, on: Boolean) = prefs(c).edit().putBoolean("weather", on).apply()
 

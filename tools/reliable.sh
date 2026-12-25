@@ -50,9 +50,11 @@ adb shell run-as $PKG rm -f files/crash.txt </dev/null
 
 # -- the page stands where it was left
 adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity >/dev/null </dev/null; sleep 3
-for i in 1 2 3; do adb shell input swipe 500 1500 500 500 300 </dev/null; sleep 1; done
 where() { adb shell uiautomator dump /sdcard/u.xml >/dev/null </dev/null; adb shell cat /sdcard/u.xml </dev/null | tr '>' '\n' | grep -o 'text="[A-Za-z][^"0-9]*".*bounds="[^"]*"' | sed 's/ resource-id.* bounds=/ /' | tail -4 | tr '\n' ' '; }
+H=$(adb shell wm size | tr -d '\r' | sed 's/.*x//'); W=$(adb shell wm size | tr -d '\r' | sed 's/.* \([0-9]*\)x.*/\1/')
+Z=$(where); for i in 1 2; do adb shell input swipe $((W/2)) $((H*7/10)) $((W/2)) $((H*3/10)) 400 </dev/null; sleep 1; done; sleep 1
 A=$(where); adb shell input keyevent KEYCODE_HOME; sleep 2; adb shell am start -n $PKG/.MainActivity >/dev/null </dev/null; sleep 3; B=$(where)
+[ "$A" = "$Z" ] && fail "the test didn't scroll the page"
 [ -n "$A" ] && [ "$A" = "$B" ] && note "the page is where it was left ($A)" || fail "the page moved: '$A', then '$B'"
 
 # -- a phone sound that has gone gives way to Sveglia's own
@@ -79,12 +81,17 @@ sounds 40; sleep 38; serving && heard && note "a real alarm outlasts the preview
 
 # -- the phone restarts itself and nobody unlocks it
 adb shell locksettings set-pin 1234 >/dev/null
-T=$(at 1); U=$(at 6); seed "$(alarm 1 $T ''),$(alarm 2 $U $DAILY)"; sleep 3; prefs > before.xml
+T=$(at 1); U=$(at 6); seed "$(alarm 1 $T ''),$(alarm 2 $U $DAILY)"; sleep 2
+# and a timer due three minutes from now, while it is still locked
+adb shell am start -W -a android.intent.action.SET_TIMER -p $PKG --ei android.intent.extra.alarm.LENGTH 180 --ez android.intent.extra.alarm.SKIP_UI true >/dev/null 2>&1 </dev/null; sleep 3; prefs cronografo | grep -q '"end":1' || fail "the test didn't start a timer"; prefs > before.xml
 adb reboot; sleep 25; adb wait-for-device; for i in $(seq 1 90); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
 root; adb shell dumpsys user </dev/null | grep -i "State:" | head -2 | tee -a $out
 adb shell dumpsys user </dev/null | grep -q "RUNNING_LOCKED" || fail "the phone wasn't locked after its restart, so this proves nothing"
 sounds 90 && note "due while it restarted: it rings as soon as the phone is up, still locked" || fail "restarted and locked: the alarm was missed"
-sleep 3; shot locked-ringing; tell STOP; quiet; [ "$(on 1)" = False ] && note "and the one-off is spent" || fail "locked: the one-off is still on"
+sleep 6; shot locked-ringing; adb shell uiautomator dump /sdcard/u.xml >/dev/null </dev/null; adb shell cat /sdcard/u.xml </dev/null | grep -q 'Dry\|Rain\|shower\|Snow' && fail "locked: it guesses at the weather" || note "and says nothing of the weather it can't know"; tell STOP; quiet; [ "$(on 1)" = False ] && note "and the one-off is spent" || fail "locked: the one-off is still on"
+timing() { adb shell dumpsys activity services $PKG </dev/null | grep -q "ServiceRecord.*TimerRing"; }
+for i in $(seq 1 200); do timing && heard && break; sleep 1; done; timing && heard && note "a timer set before the restart rings on time, still locked" || fail "locked: the timer didn't ring"
+sleep 2; shot locked-timer; adb shell am startservice -n $PKG/.TimerRing -a $PKG.TIMER_STOP >/dev/null 2>&1 </dev/null
 sounds 330 && note "the next alarm rings on time, still locked" || fail "locked: the next alarm didn't ring"
 tell SNOOZE; quiet; prefs | grep -q snooze_id && note "and can be snoozed" || fail "locked: no snooze"
 adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard; sleep 2; adb shell input text 1234; adb shell input keyevent KEYCODE_ENTER; sleep 6
@@ -95,4 +102,4 @@ adb shell am start -W -n $PKG/.MainActivity >/dev/null </dev/null; sleep 4; shot
 adb logcat -d > reliable-log.txt
 grep -A 25 "FATAL EXCEPTION" reliable-log.txt | grep -q "Process: $PKG" && { grep -A 25 "FATAL EXCEPTION" reliable-log.txt | head -40; fail "it crashed"; }
 grep -q "^::error::" $out && exit 1
-[ "$(grep -c '^::notice::' $out)" -ge 18 ] || { echo "::error::only $(grep -c '^::notice::' $out) checks ran"; exit 1; }
+[ "$(grep -c '^::notice::' $out)" -ge 20 ] || { echo "::error::only $(grep -c '^::notice::' $out) checks ran"; exit 1; }

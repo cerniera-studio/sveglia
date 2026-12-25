@@ -250,7 +250,7 @@ class MainActivity : Activity() {
                 background = android.graphics.drawable.InsetDrawable(rounded(if (exempt != null) com.cerniera.kit.withAlpha(Kit.CHAMPAGNE, 0.12f) else 0, px(18).toFloat(),
                     if (exempt != null) com.cerniera.kit.withAlpha(Kit.CHAMPAGNE, 0.5f) else Kit.HAIRLINE, px(1)), 0, px(6), 0, px(6))
                 // After the background, which brings its own padding
-                setPadding(px(14), px(6), px(14), px(6))
+                setPadding(px(14), px(12), px(14), px(12))
                 isClickable = true; pressable()
                 setOnClickListener { derogate(target) }
             }
@@ -259,7 +259,7 @@ class MainActivity : Activity() {
         next?.takeIf { !it.snooze }?.let { n -> hero.setOnClickListener { derogate(n.id) } }
         hero.addView(words, LinearLayout.LayoutParams(0, -2, 1f))
         hero.addView(ClockView(this).apply { dawn = 0.55f; showTime = false; skyAt = next?.ring?.toInstant()?.toEpochMilli() ?: 0L; background = rounded(0, px(18).toFloat()); clipToOutline = true; outlineProvider = android.view.ViewOutlineProvider.BACKGROUND },
-            LinearLayout.LayoutParams(px(88), px(116)))
+            LinearLayout.LayoutParams(px(if (resources.configuration.screenWidthDp < 360) 64 else 88), px(116)).apply { marginStart = px(8) })
         panes.add(hero, px(22))
 
         val addBtn = primary("Add an alarm", filled = list.isEmpty()) { edit(null) }
