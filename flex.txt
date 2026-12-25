@@ -1,0 +1,43 @@
+::notice::flex bedside: half-folded
+::notice::flex a touch raises the tray
+::notice::flex bedside tray: 10 parts, all clear of the crease
+::notice::flex left alone, the tray sinks
+::notice::flex rolling alone changes nothing
+::notice::flex set: tomorrow alone is moved ("deroga":{"d":"2026-12-26","m":445})
+::notice::flex back to the usual time
+::notice::flex a tap on Not at all does nothing
+::notice::flex held, it lets the day off
+::notice::flex a touch starts a ten minute timer
+::notice::flex bedside timer: 7 parts, all clear of the crease
+::notice::flex flat again: the bedside clock is as it was
+::notice::flex a quick pass through half open changes nothing
+::notice::flex dawn, flat: a blind touch only brings the button up
+::notice::flex ringing half-folded: the keys are out
+::notice::flex ringing: 2 parts, all clear of the crease
+::notice::flex a tap on Stop doesn't stop it
+::notice::flex held, Stop stops it, and Mattina follows
+channel=alarm-on-screen 
+::notice::flex opened flat while ringing: it stops
+::notice::flex one touch snoozes
+::notice::flex nine minutes more are booked
+::notice::flex dawn, touched: 1 parts, all clear of the crease
+::notice::flex Cronografo: half-folded
+::notice::flex Cronografo, nothing set: 4 parts, all clear of the crease
+::notice::flex Cronografo, two timers: 4 parts, all clear of the crease
+::notice::flex Cronografo, laps: 4 parts, all clear of the crease
+::notice::flex flat again: Cronografo is as it was
+::notice::flex Cronografo, a lap at a time: 64 views, 124 after twelve redraws
+::notice::flex the main page, light and dark in turn: 173 views, 173 after twelve redraws
+host=android.service.dreams.DreamActivity
+::notice::flex the screen saver knows it is half-folded
+::notice::flex and flat again
+::notice::flex half open like a book: as it always was
+::notice::flex the Fold: bedside tray: 10 parts, all clear of the crease
+::notice::flex the Fold: ringing: 2 parts, all clear of the crease
+::notice::flex the Fold: Cronografo, empty timer: 4 parts, all clear of the crease
+::notice::flex the Fold: Cronografo, running timer: 4 parts, all clear of the crease
+::notice::flex the Fold: Cronografo, running stopwatch: 4 parts, all clear of the crease
+::notice::flex large text: bedside tray: 10 parts, all clear of the crease
+::notice::flex large text: Cronografo: 4 parts, all clear of the crease
+::notice::flex large text: ringing: 2 parts, all clear of the crease
+::notice::flex the turned cover stays as it is
