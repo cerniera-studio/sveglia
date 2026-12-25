@@ -29,3 +29,13 @@ Things the emulator can't show, checked by hand on the Galaxy Z Fold 8 Ultra. Of
 - [ ] Add an alarm: the hour and minute drums roll down as well as up, and the sheet stays open
 - [ ] Half-way through adding an alarm, fold and unfold: the time, days, dawn, label and sound are as you left them
 - [ ] The same for a new timer in Cronografo
+
+## Half-folded (flex mode)
+
+Turn the main screen so the crease runs across, and stand the phone half open.
+
+- [ ] Bedside clock: the time moves above the crease; touch the flat half and the alarm drum and timers rise, then sink by themselves
+- [ ] In a dark room, the flat half is dark enough at rest and the tray readable when it rises
+- [ ] A real alarm: a quick tap on Stop does nothing, holding it stops the alarm, one touch on Snooze snoozes
+- [ ] Cronografo: the dial above, the keys and laps below, and flat again it is as it was
+- [ ] The screen saver, half-folded while charging, keeps above the crease
