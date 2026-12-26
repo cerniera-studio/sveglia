@@ -22,7 +22,7 @@ Things the emulator can't show, checked by hand on the Galaxy Z Fold 8 Ultra. Of
 
 - [ ] Rolling the drum: it follows the thumb, ticks at each five minutes, and clicks more firmly at the usual time <!-- giro: cover upright, main upright -->
 - [ ] Folding or unfolding with the sheet open keeps the time you had rolled to
-- [ ] A morning rolled earlier or later: the lock screen shows the new time, the dawn and the ring keep to it, and the usual time is back the day after
+- [x] A morning rolled earlier or later: the lock screen shows the new time, the dawn and the ring keep to it, and the usual time is back the day after
 
 ## Adding and editing
 
