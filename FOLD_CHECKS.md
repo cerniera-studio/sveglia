@@ -34,11 +34,11 @@ Things the emulator can't show, checked by hand on the Galaxy Z Fold 8 Ultra. Of
 
 Turn the main screen so the crease runs across, and stand the phone half open.
 
-- [ ] Bedside clock: the time moves above the crease; touch the flat half and the alarm drum and timers rise, then sink by themselves
-- [ ] In a dark room, the flat half is dark enough at rest and the tray readable when it rises
-- [ ] A real alarm: a quick tap on Stop does nothing, holding it stops the alarm, one touch on Snooze snoozes
-- [ ] Cronografo: the dial above, the keys and laps below, and flat again it is as it was
-- [ ] The screen saver, half-folded while charging, keeps above the crease
+- [x] Bedside clock: the time moves above the crease; touch the flat half and the alarm drum and timers rise, then sink by themselves
+- [x] In a dark room, the flat half is dark enough at rest and the tray readable when it rises
+- [x] A real alarm: a quick tap on Stop does nothing, holding it stops the alarm, one touch on Snooze snoozes
+- [x] Cronografo: the dial above, the keys and laps below, and flat again it is as it was
+- [x] The screen saver, half-folded while charging, keeps above the crease
 
 ## Legibility and faults (25 Dec 2026)
 
