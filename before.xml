@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <long name="armed_at" value="1798861200000" />
+    <string name="alarms">[{"id":1,"h":3,"m":40,"days":[],"label":"","dawn":0,"on":true},{"id":2,"h":3,"m":45,"days":[1,2,3,4,5,6,7],"label":"","dawn":0,"on":true}]</string>
+    <int name="armed_id" value="1" />
+</map>
